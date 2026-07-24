@@ -1,0 +1,11 @@
+openai-whisper
+google-auth
+google-auth-httplib2
+google-api-python-client
+firebase-admin
+groq
+google-generativeai
+pydub
+opencv-python-headless
+ffmpeg-python
+python-dotenv

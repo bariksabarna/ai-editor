@@ -1,0 +1,66 @@
+{
+  "schema_version": 2,
+  "last_updated": "2025-01-01T00:00:00+00:00",
+  "projects_processed": 3,
+  "feedback_weight": 0.35,
+  "reference_weight": 0.65,
+  "long_form": {
+    "min_silence_remove_seconds": 2.0,
+    "min_idle_remove_seconds": 3.0,
+    "importance_keep_threshold": 0.3,
+    "preserve_uncertain_content": true,
+    "preferred_avg_segment_duration_s": 8.5,
+    "max_consecutive_cuts": 5,
+    "preserve_mistakes_and_lessons": true,
+    "preserve_natural_thinking_pauses": true,
+    "educational_density_preference": "high",
+    "zoom_frequency_target": "medium",
+    "zoom_min_duration_s": 2.0,
+    "zoom_max_duration_s": 8.0,
+    "zoom_trigger_phrases": [
+      "look at this", "notice", "here", "important",
+      "key thing", "watch", "focus on", "right here"
+    ],
+    "speed_multipliers": {
+      "loading": 6.0,
+      "repetitive": 3.0,
+      "idle": 4.0,
+      "slow_typing": 1.5
+    },
+    "audio_normalize": true
+  },
+  "shorts": {
+    "min_duration_seconds": 30,
+    "max_duration_seconds": 90,
+    "quality_threshold": 0.65,
+    "prefer_content_types": ["concept_explanation", "practical_demonstration", "aha_moment"],
+    "avoid_content_types": ["long_setup", "repetitive_scrolling"],
+    "crop_strategy": "activity_centroid",
+    "max_per_video": 10,
+    "title_style": "direct"
+  },
+  "titles": {
+    "style": "educational",
+    "avoid_clickbait": true,
+    "max_length": 70,
+    "include_keywords": true,
+    "preferred_formats": ["How I ...", "Building ...", "I learned ..."],
+    "avoid_phrases": ["You won't believe", "SHOCKING", "INSANE"]
+  },
+  "descriptions": {
+    "length": "medium",
+    "include_chapters": true,
+    "include_links_placeholder": true,
+    "tone": "conversational_educational",
+    "include_what_you_learn": true
+  },
+  "hashtags": {
+    "count": 20,
+    "preferred_categories": ["programming", "AI", "learning", "project_build"],
+    "include_niche_tags": true,
+    "include_broad_tags": true
+  },
+  "learning_history": {
+    "adjustments": []
+  }
+}

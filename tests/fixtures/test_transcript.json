@@ -1,0 +1,19 @@
+[
+  {"start": 0.00, "end": 3.50, "text": "Welcome to this tutorial on building a REST API.", "confidence": 0.97},
+  {"start": 3.50, "end": 7.20, "text": "Today we're going to cover setting up FastAPI with PostgreSQL.", "confidence": 0.95},
+  {"start": 7.20, "end": 9.00, "text": "Um, let me just open the terminal.", "confidence": 0.88},
+  {"start": 9.00, "end": 9.80, "text": "", "confidence": 1.0},
+  {"start": 9.80, "end": 14.50, "text": "The key thing here is that we need to install the dependencies first.", "confidence": 0.96},
+  {"start": 14.50, "end": 18.30, "text": "Run pip install fastapi uvicorn sqlalchemy psycopg2.", "confidence": 0.94},
+  {"start": 18.30, "end": 21.00, "text": "", "confidence": 1.0},
+  {"start": 21.00, "end": 26.40, "text": "Notice that we're using psycopg2-binary for the Postgres driver.", "confidence": 0.93},
+  {"start": 26.40, "end": 29.80, "text": "Now let's define our database model using SQLAlchemy.", "confidence": 0.95},
+  {"start": 29.80, "end": 32.00, "text": "This is going to look familiar if you've used Django.", "confidence": 0.91},
+  {"start": 32.00, "end": 36.50, "text": "Here we have a User class with id, name, email, and created_at fields.", "confidence": 0.96},
+  {"start": 36.50, "end": 40.10, "text": "Watch this — the relationship declaration is what makes SQLAlchemy powerful.", "confidence": 0.97},
+  {"start": 40.10, "end": 44.00, "text": "We define the foreign key on the child model and back-populate on the parent.", "confidence": 0.94},
+  {"start": 44.00, "end": 47.50, "text": "Uh, let me just scroll back up to double check.", "confidence": 0.82},
+  {"start": 47.50, "end": 50.00, "text": "", "confidence": 1.0},
+  {"start": 50.00, "end": 55.20, "text": "OK so the important concept here is dependency injection with FastAPI's Depends.", "confidence": 0.95},
+  {"start": 55.20, "end": 60.00, "text": "This lets us inject the database session into every route handler automatically.", "confidence": 0.93}
+]
