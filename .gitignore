@@ -54,3 +54,4 @@ logs/
 # Temp / render artifacts
 /tmp/
 *.mp4.part
+frontend/package-lock.json
