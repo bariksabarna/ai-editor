@@ -57,7 +57,19 @@ def run_packaging(
 
     logger.info(f"ZIP package created: {zip_path} ({os.path.getsize(zip_path)} bytes)")
 
-    output_folder_id = getattr(config, "drive_output_folder_id", "root") if config else "root"
+    output_folder_id = "root"
+    if config:
+        if hasattr(config, "get"):
+            # Check nested drive_folders first
+            drive_folders = config.get("drive_folders", {})
+            if isinstance(drive_folders, dict) and "output" in drive_folders:
+                output_folder_id = drive_folders["output"]
+            else:
+                output_folder_id = config.get("drive_output_folder") or config.get("drive_output_folder_id", "root")
+        else:
+            output_folder_id = getattr(config, "drive_output_folder", None) or getattr(config, "drive_output_folder_id", "root")
+
+
 
     zip_file_id = ""
     video_file_id = ""

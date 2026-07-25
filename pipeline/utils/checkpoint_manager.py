@@ -32,7 +32,26 @@ def resolve_parent_folder_id(checkpoints_parent_or_config: Any) -> str:
     """Helper to extract checkpoints parent folder ID from string or config object."""
     if isinstance(checkpoints_parent_or_config, str):
         return checkpoints_parent_or_config
-    return getattr(checkpoints_parent_or_config, 'drive_checkpoints_folder_id', 'root')
+    if checkpoints_parent_or_config is None:
+        return 'root'
+        
+    # If dict-like
+    if hasattr(checkpoints_parent_or_config, 'get'):
+        drive_folders = checkpoints_parent_or_config.get("drive_folders", {})
+        if isinstance(drive_folders, dict) and "checkpoints" in drive_folders:
+            return drive_folders["checkpoints"]
+        for key in ['drive_checkpoints_folder', 'drive_checkpoints_folder_id']:
+            val = checkpoints_parent_or_config.get(key)
+            if val:
+                return val
+
+    # If object-like
+    for attr in ['drive_checkpoints_folder', 'drive_checkpoints_folder_id']:
+        val = getattr(checkpoints_parent_or_config, attr, None)
+        if val:
+            return val
+    return 'root'
+
 
 def get_or_create_subfolder(service, parent_folder_id: str, folder_name: str) -> str:
     """Finds a subfolder in Google Drive or creates it if it doesn't exist."""

@@ -49,6 +49,22 @@ def send_email(to: str, subject: str, body_text: str, config: Any) -> bool:
         logger.error(f"Failed to send email to {to}: {e}")
         return False
 
+def _get_config_val(config: Any, key: str, default: str = "") -> str:
+    if config is None:
+        return default
+    if hasattr(config, "get"):
+        if key == "gmail_recipient":
+            gmail = config.get("gmail", {})
+            if isinstance(gmail, dict) and "recipient" in gmail:
+                return gmail["recipient"]
+        val = config.get(key)
+        if val is not None:
+            return val
+    val = getattr(config, key, None)
+    if val is not None:
+        return val
+    return default
+
 def send_completion_email(project: Any, processing_time_str: str, config: Any) -> bool:
     """Sends a success notification email to the creator."""
     subject = f"✅ Your video is ready — {project.name}"
@@ -60,6 +76,9 @@ def send_completion_email(project: Any, processing_time_str: str, config: Any) -
         h, m = divmod(m, 60)
         duration_str = f"{h}h {m}m {s}s" if h > 0 else f"{m}m {s}s"
 
+    frontend_url = _get_config_val(config, "frontend_url")
+    gmail_recipient = _get_config_val(config, "gmail_recipient")
+
     body = f"""Your AI editor has finished processing.
 
 Project: {project.name}
@@ -67,11 +86,11 @@ Processing time: {processing_time_str}
 Shorts generated: {project.shorts_count or 0}
 Edited duration: {duration_str}
 
-Review your video: {config.frontend_url}/review/{project.id}
+Review your video: {frontend_url}/review/{project.id}
 
 The edited video, Shorts, metadata, and edit report are ready for download.
 """
-    return send_email(config.gmail_recipient, subject, body, config)
+    return send_email(gmail_recipient, subject, body, config)
 
 def send_failure_email(project: Any, stage: str, error_message: str, config: Any, db: Any = None) -> bool:
     """Sends a failure/pause notification email to the creator."""
@@ -91,6 +110,9 @@ def send_failure_email(project: Any, stage: str, error_message: str, config: Any
     # Get attempt count for the current stage
     retry_count = project.retry_counts.get(stage, 0)
     
+    frontend_url = _get_config_val(config, "frontend_url")
+    gmail_recipient = _get_config_val(config, "gmail_recipient")
+
     body = f"""Your AI editor encountered an issue that requires your attention.
 
 Project: {project.name}
@@ -100,9 +122,10 @@ Error: {error_message}
 
 Last successful checkpoint: {last_checkpoint}
 
-To resume: Open {config.frontend_url} and click "Resume from Checkpoint"
+To resume: Open {frontend_url} and click "Resume from Checkpoint"
 To retry from scratch: Delete the project and start a new one.
 
 If the issue persists, check your Google Drive storage and Colab quota.
 """
-    return send_email(config.gmail_recipient, subject, body, config)
+    return send_email(gmail_recipient, subject, body, config)
+

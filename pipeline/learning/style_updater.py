@@ -83,21 +83,28 @@ def update_style_profile_with_feedback(
     logger.info(f"Triggering style profile update based on rating={rating}, feedback='{feedback_text}'...")
     
     # 1. Fetch current style profile
-    profile_ref = db.collection('style_profiles').document('default')
+    profile_ref = db.collection('style_profile').document('current')
     profile_snap = profile_ref.get()
     
     if profile_snap.exists:
         profile_dict = profile_snap.to_dict()
     else:
-        # Fallback default if not created yet
-        profile_dict = StyleProfile().to_dict()
+        # Fallback to style_profiles/default for backward compatibility
+        fallback_ref = db.collection('style_profiles').document('default')
+        fallback_snap = fallback_ref.get()
+        if fallback_snap.exists:
+            profile_dict = fallback_snap.to_dict()
+        else:
+            profile_dict = StyleProfile().to_dict()
         
     if not feedback_text.strip():
         logger.info("Feedback text is empty. Skipping LLM parameter updates.")
         # Increment processed counter
         profile_dict['projects_processed'] = profile_dict.get('projects_processed', 0) + 1
         profile_ref.set(profile_dict)
+        db.collection('style_profiles').document('default').set(profile_dict)
         return
+
 
     # 2. Call LLM to suggest updates
     user_prompt = {
@@ -165,4 +172,6 @@ def update_style_profile_with_feedback(
     profile_dict['last_updated'] = datetime.datetime.now(timezone.utc).isoformat()
     
     profile_ref.set(profile_dict)
+    db.collection('style_profiles').document('default').set(profile_dict)
     logger.info("Style profile update complete.")
+

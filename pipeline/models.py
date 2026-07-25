@@ -140,16 +140,33 @@ class ShortPlan:
 
 @dataclass
 class StyleProfile:
-    version: int
-    last_updated: Any
-    feedback_weight: float
-    reference_weight: float
-    projects_processed: int
-    long_form: Dict[str, Any]
-    shorts: Dict[str, Any]
-    titles: Dict[str, Any]
-    descriptions: Dict[str, Any]
-    hashtags: Dict[str, Any]
+    version: int = 1
+    last_updated: Any = None
+    feedback_weight: float = 0.0
+    reference_weight: float = 1.0
+    projects_processed: int = 0
+    long_form: Dict[str, Any] = field(default_factory=lambda: {
+        "min_silence_remove_seconds": 2.0,
+        "min_idle_remove_seconds": 3.0,
+        "importance_keep_threshold": 0.3,
+        "preferred_avg_segment_duration_s": 8.5,
+        "zoom_min_duration_s": 2.0,
+        "zoom_max_duration_s": 8.0,
+        "preserve_uncertain_content": True,
+        "speed_multipliers": {
+            "loading": 6.0,
+            "repetitive": 3.0
+        }
+    })
+    shorts: Dict[str, Any] = field(default_factory=lambda: {
+        "min_duration_seconds": 30.0,
+        "max_duration_seconds": 90.0,
+        "quality_threshold": 0.65
+    })
+    titles: Dict[str, Any] = field(default_factory=dict)
+    descriptions: Dict[str, Any] = field(default_factory=dict)
+    hashtags: Dict[str, Any] = field(default_factory=dict)
+
 
     def to_dict(self) -> Dict[str, Any]:
         return {
