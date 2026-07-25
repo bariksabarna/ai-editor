@@ -30,7 +30,9 @@ def cut_planning(
     config_or_decisions: Any = None,
     importance_output: Any = None,
     activity_output: Any = None,
-    db: Any = None
+    db: Any = None,
+    *args,
+    **kwargs
 ) -> Dict[str, Any]:
     """Cut planning stage: processes decisions into optimized cut segments."""
     project_id = project_or_id.id if hasattr(project_or_id, "id") else str(project_or_id)
@@ -46,7 +48,6 @@ def cut_planning(
     elif isinstance(config_or_decisions, dict):
         segments = config_or_decisions.get('segments', [])
     elif isinstance(config_or_decisions, list):
-        # Direct list of decisions
         return {"project_id": project_id, "decisions": config_or_decisions}
 
     if not segments:
@@ -56,7 +57,6 @@ def cut_planning(
         ]
         return {"project_id": project_id, "decisions": default_decisions}
 
-    # 1. Enforce min_silence_remove_seconds (convert short removals to keep)
     for seg in segments:
         duration = seg['end'] - seg['start']
         if seg.get('action') == 'can_remove' and duration < min_silence_s:
@@ -65,7 +65,6 @@ def cut_planning(
             
     raw_decisions = []
     
-    # 2. Map segments to EditDecision objects
     for seg in segments:
         start = seg['start']
         end = seg['end']
@@ -109,5 +108,4 @@ def cut_planning(
         update_progress(db, project_id, 'cut_planning', 100.0, f"Cut plan generated with {len(final_decisions)} segments.")
     return output
 
-# Alias for V2 pipeline orchestrator
 run_cut_planning = cut_planning

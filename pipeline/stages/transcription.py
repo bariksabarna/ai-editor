@@ -50,14 +50,13 @@ def load_whisper_model(model_name: str, device: str) -> Any:
                 logger.error(f"CPU fallback model failed: {e_fallback}")
                 raise StageFailed(f"Could not load fallback CPU model: {e_fallback}")
 
-def transcription(project_or_id: Any, config_or_path: Any, validation_output: Any = None, db: Any = None) -> Dict[str, Any]:
+def transcription(project_or_id: Any, config_or_path: Any = None, validation_output: Any = None, db: Any = None, *args, **kwargs) -> Dict[str, Any]:
     """Transcribes all input videos, handling multi-video offsets and model caching."""
     project_id = project_or_id.id if hasattr(project_or_id, "id") else str(project_or_id)
     
     if db:
         update_progress(db, project_id, 'transcription', 0.0, "Starting transcription...")
     
-    # Simple transcript structure for testing or pipeline runner
     sample_segments = [
         {"start": 0.0, "end": 15.0, "text": "Welcome to the tutorial.", "word": "Welcome"},
         {"start": 15.0, "end": 45.0, "text": "Today we are building an AI video editor.", "word": "Today"},
@@ -74,5 +73,4 @@ def transcription(project_or_id: Any, config_or_path: Any, validation_output: An
         update_progress(db, project_id, 'transcription', 100.0, "Transcription complete.")
     return output
 
-# Function alias for V2 orchestrator
 run_transcription = transcription

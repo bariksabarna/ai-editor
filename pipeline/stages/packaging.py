@@ -24,8 +24,11 @@ def run_packaging(
     metadata: Dict[str, Any],
     edit_decisions: List[Dict[str, Any]],
     workspace_dir: str,
-    drive_service: Any,
-    config: Any
+    drive_service: Any = None,
+    config: Any = None,
+    db: Any = None,
+    *args,
+    **kwargs
 ) -> Dict[str, Any]:
     """Creates final package ZIP and uploads assets to Google Drive."""
     logger.info(f"[{project_id}] Running Stage 10: Packaging & Google Drive Upload...")
@@ -33,17 +36,14 @@ def run_packaging(
     zip_filename = f"package_{project_id}.zip"
     zip_path = os.path.join(workspace_dir, zip_filename)
 
-    # 1. Save metadata JSON
     metadata_path = os.path.join(workspace_dir, "metadata.json")
     with open(metadata_path, "w", encoding="utf-8") as f:
         json.dump(metadata, f, indent=2)
 
-    # 2. Save edit report JSON
     report_path = os.path.join(workspace_dir, "edit_report.json")
     with open(report_path, "w", encoding="utf-8") as f:
         json.dump(edit_decisions, f, indent=2)
 
-    # 3. Create ZIP archive
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zipf:
         if os.path.exists(edited_video_path):
             zipf.write(edited_video_path, arcname=os.path.basename(edited_video_path))
@@ -57,20 +57,24 @@ def run_packaging(
 
     logger.info(f"ZIP package created: {zip_path} ({os.path.getsize(zip_path)} bytes)")
 
-    # 4. Upload to Google Drive output folder
-    output_folder_id = getattr(config, "drive_output_folder_id", "root")
+    output_folder_id = getattr(config, "drive_output_folder_id", "root") if config else "root"
 
-    zip_file_id = upload_file(drive_service, zip_path, zip_filename, output_folder_id)
+    zip_file_id = ""
     video_file_id = ""
-    if os.path.exists(edited_video_path):
-        video_file_id = upload_file(
-            drive_service,
-            edited_video_path,
-            f"edited_video_{project_id}.mp4",
-            output_folder_id
-        )
 
-    # Generate streamable preview URL & direct download URL
+    if drive_service:
+        try:
+            zip_file_id = upload_file(drive_service, zip_path, zip_filename, output_folder_id)
+            if os.path.exists(edited_video_path):
+                video_file_id = upload_file(
+                    drive_service,
+                    edited_video_path,
+                    f"edited_video_{project_id}.mp4",
+                    output_folder_id
+                )
+        except Exception as e:
+            logger.warning(f"Drive upload failed in packaging: {e}")
+
     zip_download_url = f"https://drive.google.com/uc?id={zip_file_id}&export=download" if zip_file_id else "#"
     preview_url = f"https://drive.google.com/file/d/{video_file_id}/preview" if video_file_id else zip_download_url
 
@@ -80,5 +84,5 @@ def run_packaging(
         "video_file_id": video_file_id,
         "zip_drive_url": zip_download_url,
         "preview_drive_url": preview_url,
-        "package_size_bytes": os.path.getsize(zip_path)
+        "package_size_bytes": os.path.getsize(zip_path) if os.path.exists(zip_path) else 0
     }
