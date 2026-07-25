@@ -30,6 +30,21 @@ def update_progress(db, project_id: str, stage: str, pct: float, message: str = 
         'last_heartbeat': firestore.SERVER_TIMESTAMP
     })
 
+def update_project_status(db, project_id: str, status: str, progress: float = 0.0, current_stage: str = '', status_message: str = '') -> None:
+    """Alias helper to update status, progress, current stage, and status message in Firestore."""
+    logger.info(f"Project {project_id} status updated: status={status}, stage={current_stage}, progress={progress*100:.1f}%")
+    payload = {
+        'status': status,
+        'progress': progress,
+        'last_heartbeat': firestore.SERVER_TIMESTAMP
+    }
+    if current_stage:
+        payload['current_stage'] = current_stage
+        payload['stage'] = current_stage
+    if status_message:
+        payload['status_message'] = status_message
+    db.collection('projects').document(project_id).update(payload)
+
 def mark_stage_complete(db, project_id: str, stage: str) -> None:
     """Marks a stage as completed by appending it to checkpoint_stages and updating progress."""
     logger.info(f"Project {project_id} stage completed: {stage}")
@@ -72,7 +87,6 @@ def get_project(db, project_id: str) -> Optional[Project]:
         return None
     data = doc.to_dict()
     
-    # Parse timestamps
     created_at = data.get('created_at')
     started_at = data.get('started_at')
     completed_at = data.get('completed_at')
@@ -159,7 +173,6 @@ def get_style_profile(db) -> StyleProfile:
             hashtags=data.get('hashtags', {})
         )
     else:
-        # Default StyleProfile matching 12_style_profile_design.md
         logger.info("Style profile not found. Creating default style profile.")
         default_profile = StyleProfile(
             version=1,
