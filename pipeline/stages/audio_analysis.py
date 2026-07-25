@@ -45,7 +45,7 @@ def run_audio_analysis(project_id: str, audio_path: str, config: Any, db: Any = 
     for i in range(0, len(audio), chunk_ms):
         sec = round(i / 1000.0, 2)
         chunk = audio[i:i + chunk_ms]
-        dbfs = chunk.dbfs
+        dbfs = chunk.dBFS
 
         is_silent = dbfs < silence_thresh_db or dbfs == float('-inf')
         
