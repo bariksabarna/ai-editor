@@ -28,7 +28,6 @@ def _make_db(completed_stages: list) -> MagicMock:
     """Returns a mock db whose get_project returns a project with the given stages."""
     project_mock = _make_project_mock(completed_stages)
     db = MagicMock()
-    # get_project uses db.collection('projects').document(id).get()
     doc_snap = MagicMock()
     doc_snap.exists = True
     doc_snap.to_dict.return_value = {
@@ -88,10 +87,10 @@ class TestDetermineResumeStage(unittest.TestCase):
         self.assertEqual(result, "validation")
 
     def test_partially_complete_resumes_correctly(self):
-        """A project that finished validation + transcription resumes at activity_detection."""
-        db = _make_db(["validation", "transcription"])
+        """A project that finished validation resumes at video_analysis."""
+        db = _make_db(["validation"])
         result = determine_resume_stage(db, "proj_test")
-        self.assertEqual(result, "activity_detection")
+        self.assertEqual(result, "video_analysis")
 
     def test_all_stages_complete_returns_complete(self):
         """A project that completed all stages returns 'complete'."""
@@ -107,8 +106,8 @@ class TestDetermineResumeStage(unittest.TestCase):
         self.assertEqual(result, "validation")
 
     def test_resume_after_mid_pipeline_stage(self):
-        """Resuming after importance_detection skips to cut_planning."""
-        completed = ["validation", "transcription", "activity_detection", "importance_detection"]
+        """Resuming after ai_reasoning skips to cut_planning."""
+        completed = ["validation", "video_analysis", "audio_analysis", "transcription", "ai_reasoning"]
         db = _make_db(completed)
         result = determine_resume_stage(db, "proj_test")
         self.assertEqual(result, "cut_planning")

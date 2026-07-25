@@ -8,26 +8,31 @@ logger = logging.getLogger("ai_editor")
 
 ALL_STAGES = [
     'validation',
+    'video_analysis',
+    'audio_analysis',
     'transcription',
-    'activity_detection',
-    'importance_detection',
+    'ai_reasoning',
     'cut_planning',
     'zoom_planning',
+    'rendering',
     'shorts_detection',
     'metadata_generation',
-    'rendering',
     'packaging'
 ]
 
 REQUIRED_KEYS = {
     'transcription': ['segments', 'total_duration'],
-    'activity_detection': ['windows'],
-    'importance_detection': ['segments'],
     'cut_planning': ['decisions'],
     'zoom_planning': ['zoom_events'],
     'shorts_detection': ['shorts'],
     'metadata_generation': ['titles', 'description', 'hashtags', 'chapters']
 }
+
+def resolve_parent_folder_id(checkpoints_parent_or_config: Any) -> str:
+    """Helper to extract checkpoints parent folder ID from string or config object."""
+    if isinstance(checkpoints_parent_or_config, str):
+        return checkpoints_parent_or_config
+    return getattr(checkpoints_parent_or_config, 'drive_checkpoints_folder_id', 'root')
 
 def get_or_create_subfolder(service, parent_folder_id: str, folder_name: str) -> str:
     """Finds a subfolder in Google Drive or creates it if it doesn't exist."""
@@ -70,18 +75,16 @@ def validate_checkpoint(data: Dict[str, Any], stage: str) -> bool:
     logger.info(f"Checkpoint validation passed for stage: {stage}")
     return True
 
-def save_checkpoint(db, drive_service, project_id: str, stage: str, stage_output: Dict[str, Any], checkpoints_parent_id: str) -> None:
+def save_checkpoint(db, drive_service, project_id: str, stage: str, stage_output: Dict[str, Any], checkpoints_parent_or_config: Any) -> None:
     """Saves stage output to Drive as JSON first, then updates completed stage in Firestore."""
     logger.info(f"Saving checkpoint for stage '{stage}'...")
+    parent_folder_id = resolve_parent_folder_id(checkpoints_parent_or_config)
     
-    # Resolve project subfolder inside checkpoints parent
-    project_folder_id = get_or_create_subfolder(drive_service, checkpoints_parent_id, f"project_{project_id}")
+    project_folder_id = get_or_create_subfolder(drive_service, parent_folder_id, f"project_{project_id}")
     
-    # Save to Google Drive
     filename = f"{stage}.json"
     upload_json(drive_service, stage_output, filename, project_folder_id)
     
-    # Update Firestore only after Drive write completes successfully
     pct = STAGE_PROGRESS_MAP.get(stage, 0.0)
     db.collection('projects').document(project_id).update({
         'checkpoint_stages': firestore.ArrayUnion([stage]),
@@ -90,12 +93,12 @@ def save_checkpoint(db, drive_service, project_id: str, stage: str, stage_output
     })
     logger.info(f"Checkpoint saved successfully for stage '{stage}' in Drive and Firestore.")
 
-def load_checkpoint_data(drive_service, project_id: str, stage: str, checkpoints_parent_id: str) -> Optional[Dict[str, Any]]:
+def load_checkpoint_data(drive_service, project_id: str, stage: str, checkpoints_parent_or_config: Any) -> Optional[Dict[str, Any]]:
     """Loads checkpoint data for a stage from Google Drive if it exists and is valid."""
     logger.info(f"Attempting to load checkpoint for stage '{stage}'...")
+    parent_folder_id = resolve_parent_folder_id(checkpoints_parent_or_config)
     
-    # Find project subfolder inside checkpoints parent
-    query = f"'{checkpoints_parent_id}' in parents and name = 'project_{project_id}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false"
+    query = f"'{parent_folder_id}' in parents and name = 'project_{project_id}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false"
     results = drive_service.files().list(q=query, fields="files(id)").execute()
     files = results.get('files', [])
     if not files:
@@ -121,19 +124,21 @@ def load_checkpoint_data(drive_service, project_id: str, stage: str, checkpoints
         logger.error(f"Error loading checkpoint for stage '{stage}': {e}")
         return None
 
-def cleanup_checkpoints(drive_service, project_id: str, checkpoints_parent_id: str) -> None:
+# Function alias for orchestrator
+load_checkpoint = load_checkpoint_data
+
+def cleanup_checkpoints(drive_service, project_id: str, checkpoints_parent_or_config: Any) -> None:
     """Deletes the project checkpoint directory from Google Drive."""
     logger.info(f"Cleaning up checkpoints for project {project_id}")
-    query = f"'{checkpoints_parent_id}' in parents and name = 'project_{project_id}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false"
+    parent_folder_id = resolve_parent_folder_id(checkpoints_parent_or_config)
+    query = f"'{parent_folder_id}' in parents and name = 'project_{project_id}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false"
     results = drive_service.files().list(q=query, fields="files(id)").execute()
     files = results.get('files', [])
     if files:
         folder_id = files[0]['id']
-        # List all files inside the subfolder and delete them
         inner_files = list_folder(drive_service, folder_id)
         for f in inner_files:
             delete_file(drive_service, f['id'])
-        # Delete folder itself
         delete_file(drive_service, folder_id)
         logger.info(f"Successfully deleted checkpoint folder for project {project_id}")
     else:
