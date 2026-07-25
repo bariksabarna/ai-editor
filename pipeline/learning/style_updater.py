@@ -20,8 +20,8 @@ Parameters and their strict bounds:
 - long_form.zoom_max_duration_s: min 3.0, max 15.0 (Default 8.0)
 - long_form.speed_multipliers.loading: min 2.0, max 16.0 (Default 6.0)
 - long_form.speed_multipliers.repetitive: min 1.5, max 8.0 (Default 3.0)
-- shorts.min_duration_seconds: min 15, max 60 (Default 30)
-- shorts.max_duration_seconds: min 45, max 180 (Default 90)
+- shorts.min_duration_seconds: min 15, max 57 (Default 30)
+- shorts.max_duration_seconds: min 45, max 57 (Default 57)
 - shorts.quality_threshold: min 0.3, max 0.9 (Default 0.65)
 
 Guideline mappings:
@@ -46,8 +46,8 @@ PARAM_BOUNDS = {
     "long_form.zoom_max_duration_s": (3.0, 15.0),
     "long_form.speed_multipliers.loading": (2.0, 16.0),
     "long_form.speed_multipliers.repetitive": (1.5, 8.0),
-    "shorts.min_duration_seconds": (15.0, 60.0),
-    "shorts.max_duration_seconds": (45.0, 180.0),
+    "shorts.min_duration_seconds": (15.0, 57.0),
+    "shorts.max_duration_seconds": (45.0, 57.0),
     "shorts.quality_threshold": (0.3, 0.9),
 }
 

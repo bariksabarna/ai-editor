@@ -160,7 +160,7 @@ class StyleProfile:
     })
     shorts: Dict[str, Any] = field(default_factory=lambda: {
         "min_duration_seconds": 30.0,
-        "max_duration_seconds": 90.0,
+        "max_duration_seconds": 57.0,
         "quality_threshold": 0.65
     })
     titles: Dict[str, Any] = field(default_factory=dict)

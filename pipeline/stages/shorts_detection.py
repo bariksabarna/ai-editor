@@ -110,13 +110,13 @@ def run_shorts_detection(
     }
 
 def _generate_short_candidate_windows(transcript: List[Dict[str, Any]], total_duration: float) -> List[Dict[str, Any]]:
-    """Groups transcript segments into continuous 30s-75s candidate windows."""
+    """Groups transcript segments into continuous 30s-57s candidate windows."""
     candidates = []
     min_dur = 30.0
-    max_dur = 75.0
+    max_dur = 57.0
 
     if not transcript:
-        step = 60.0
+        step = 50.0
         for start in range(0, int(max(0, total_duration - min_dur)), int(step)):
             candidates.append({
                 "start_sec": float(start),
@@ -142,7 +142,7 @@ def _generate_short_candidate_windows(transcript: List[Dict[str, Any]], total_du
             j += 1
 
         dur = end_time - start_time
-        if dur >= min_dur:
+        if min_dur <= dur <= max_dur:
             full_text = " ".join(window_words)
             title_words = [w for w in window_words[:6] if len(w) > 2]
             title = " ".join(title_words).capitalize() if title_words else f"Highlight @ {int(start_time)}s"
@@ -178,11 +178,11 @@ def _score_short_candidate(candidate: Dict[str, Any]) -> Dict[str, float]:
     entertainment_value = min(1.0, wps / 2.5)
 
     if 35.0 <= dur <= 55.0:
-        completion_prob = 0.90
-    elif 30.0 <= dur <= 75.0:
-        completion_prob = 0.75
+        completion_prob = 0.95
+    elif 30.0 <= dur <= 57.0:
+        completion_prob = 0.85
     else:
-        completion_prob = 0.50
+        completion_prob = 0.40
 
     topic_uniqueness = 0.80
 

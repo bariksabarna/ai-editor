@@ -259,8 +259,12 @@ def run_pipeline(project_id: str, config: Any, drive_service: Any, db: Any) -> b
 
         # ── Final: Firestore completion update ───────────────────────────────
         packaging_out = state["packaging"] or {}
-        zip_drive_url = packaging_out.get("zip_drive_url") or packaging_out.get("drive_url", "")
-        preview_drive_url = packaging_out.get("preview_drive_url", "")
+        zip_drive_url      = packaging_out.get("zip_drive_url") or packaging_out.get("drive_url", "")
+        preview_drive_url  = packaging_out.get("preview_drive_url", "")
+        metadata_drive_url = packaging_out.get("metadata_drive_url", "")
+        shorts_uploaded    = packaging_out.get("shorts_uploaded", 0)
+
+        ai_reasoning_out = state["ai_reasoning"] or {}
 
         proj_ref.update({
             "status": "completed",
@@ -268,11 +272,15 @@ def run_pipeline(project_id: str, config: Any, drive_service: Any, db: Any) -> b
             "current_stage": "completed",
             "status_message": "Pipeline processing completed successfully.",
             "output": {
-                "edited_video_url": preview_drive_url or zip_drive_url,
-                "output_zip_url": zip_drive_url,
-                "shorts": (state["shorts_detection"] or {}).get("shorts", []),
-                "metadata": state["metadata_generation"] or {},
-                "sample_decisions": (state["ai_reasoning"] or {}).get("edit_decisions", [])[:5]
+                "edited_video_url":    preview_drive_url or zip_drive_url,
+                "output_zip_url":      zip_drive_url,
+                "metadata_url":        metadata_drive_url,
+                "shorts":              (state["shorts_detection"] or {}).get("shorts", []),
+                "shorts_uploaded":     shorts_uploaded,
+                "metadata":            state["metadata_generation"] or {},
+                "trigger_count":       ai_reasoning_out.get("trigger_count", 0),
+                "trigger_log":         ai_reasoning_out.get("trigger_log", []),
+                "sample_decisions":    ai_reasoning_out.get("edit_decisions", [])[:5]
             },
             "updated_at": getattr(db, "SERVER_TIMESTAMP", None)
         })
