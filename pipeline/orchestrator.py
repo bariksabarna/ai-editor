@@ -74,7 +74,7 @@ def run_pipeline(project_id: str, config: Any, drive_service: Any, db: Any) -> b
         # Stage 1: Validation
         if _should_run_stage("validation", resume_stage):
             update_project_status(db, project_id, "processing", progress=0.10, current_stage="validation")
-            state["validation"] = run_validation(project_id, project_data, config, drive_service)
+            state["validation"] = run_validation(project_id, project_data, config, drive_service, db)
             save_checkpoint(db, drive_service, project_id, "validation", state["validation"], config)
         else:
             state["validation"] = load_checkpoint(drive_service, project_id, "validation", config)
@@ -84,7 +84,7 @@ def run_pipeline(project_id: str, config: Any, drive_service: Any, db: Any) -> b
         # Stage 2: Video Analysis
         if _should_run_stage("video_analysis", resume_stage):
             update_project_status(db, project_id, "processing", progress=0.20, current_stage="video_analysis")
-            state["video_analysis"] = run_video_analysis(project_id, video_path, config)
+            state["video_analysis"] = run_video_analysis(project_id, video_path, config, db)
             save_checkpoint(db, drive_service, project_id, "video_analysis", state["video_analysis"], config)
         else:
             state["video_analysis"] = load_checkpoint(drive_service, project_id, "video_analysis", config)
@@ -92,7 +92,7 @@ def run_pipeline(project_id: str, config: Any, drive_service: Any, db: Any) -> b
         # Stage 3: Audio Analysis
         if _should_run_stage("audio_analysis", resume_stage):
             update_project_status(db, project_id, "processing", progress=0.30, current_stage="audio_analysis")
-            state["audio_analysis"] = run_audio_analysis(project_id, video_path, config)
+            state["audio_analysis"] = run_audio_analysis(project_id, video_path, config, db)
             save_checkpoint(db, drive_service, project_id, "audio_analysis", state["audio_analysis"], config)
         else:
             state["audio_analysis"] = load_checkpoint(drive_service, project_id, "audio_analysis", config)
@@ -100,7 +100,7 @@ def run_pipeline(project_id: str, config: Any, drive_service: Any, db: Any) -> b
         # Stage 4: Transcription
         if _should_run_stage("transcription", resume_stage):
             update_project_status(db, project_id, "processing", progress=0.40, current_stage="transcription")
-            state["transcription"] = run_transcription(project_id, video_path, config)
+            state["transcription"] = run_transcription(project_id, video_path, config, db)
             save_checkpoint(db, drive_service, project_id, "transcription", state["transcription"], config)
         else:
             state["transcription"] = load_checkpoint(drive_service, project_id, "transcription", config)
@@ -122,14 +122,14 @@ def run_pipeline(project_id: str, config: Any, drive_service: Any, db: Any) -> b
         # Stage 6: Cut Planning & Zoom Planning
         if _should_run_stage("cut_planning", resume_stage):
             update_project_status(db, project_id, "processing", progress=0.60, current_stage="cut_planning")
-            state["cut_planning"] = run_cut_planning(project_id, edit_decisions, style_profile, config)
+            state["cut_planning"] = run_cut_planning(project_id, edit_decisions, style_profile, config, db)
             save_checkpoint(db, drive_service, project_id, "cut_planning", state["cut_planning"], config)
         else:
             state["cut_planning"] = load_checkpoint(drive_service, project_id, "cut_planning", config)
 
         if _should_run_stage("zoom_planning", resume_stage):
             update_project_status(db, project_id, "processing", progress=0.65, current_stage="zoom_planning")
-            state["zoom_planning"] = run_zoom_planning(project_id, state["cut_planning"], transcript_data, config)
+            state["zoom_planning"] = run_zoom_planning(project_id, state["cut_planning"], transcript_data, config, db)
             save_checkpoint(db, drive_service, project_id, "zoom_planning", state["zoom_planning"], config)
         else:
             state["zoom_planning"] = load_checkpoint(drive_service, project_id, "zoom_planning", config)
@@ -139,7 +139,7 @@ def run_pipeline(project_id: str, config: Any, drive_service: Any, db: Any) -> b
         if _should_run_stage("rendering", resume_stage):
             update_project_status(db, project_id, "processing", progress=0.75, current_stage="rendering")
             state["rendering"] = run_rendering(
-                project_id, video_path, state["zoom_planning"], rendered_output_path, config
+                project_id, video_path, state["zoom_planning"], rendered_output_path, config, db
             )
             save_checkpoint(db, drive_service, project_id, "rendering", state["rendering"], config)
         else:
@@ -150,7 +150,7 @@ def run_pipeline(project_id: str, config: Any, drive_service: Any, db: Any) -> b
         if _should_run_stage("shorts_detection", resume_stage):
             update_project_status(db, project_id, "processing", progress=0.85, current_stage="shorts_detection")
             state["shorts_detection"] = run_shorts_detection(
-                project_id, video_path, transcript_data, shorts_dir, config
+                project_id, video_path, transcript_data, shorts_dir, config, db
             )
             save_checkpoint(db, drive_service, project_id, "shorts_detection", state["shorts_detection"], config)
         else:
@@ -159,7 +159,7 @@ def run_pipeline(project_id: str, config: Any, drive_service: Any, db: Any) -> b
         # Stage 9: Metadata Generation
         if _should_run_stage("metadata_generation", resume_stage):
             update_project_status(db, project_id, "processing", progress=0.90, current_stage="metadata_generation")
-            state["metadata_generation"] = run_metadata_generation(project_id, transcript_data, config)
+            state["metadata_generation"] = run_metadata_generation(project_id, transcript_data, config, db)
             save_checkpoint(db, drive_service, project_id, "metadata_generation", state["metadata_generation"], config)
         else:
             state["metadata_generation"] = load_checkpoint(drive_service, project_id, "metadata_generation", config)
@@ -175,7 +175,8 @@ def run_pipeline(project_id: str, config: Any, drive_service: Any, db: Any) -> b
                 state["ai_reasoning"].get("edit_decisions", []),
                 workspace_dir,
                 drive_service,
-                config
+                config,
+                db
             )
             save_checkpoint(db, drive_service, project_id, "packaging", state["packaging"], config)
         else:

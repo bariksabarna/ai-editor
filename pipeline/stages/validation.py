@@ -9,14 +9,24 @@ from pipeline.utils.retry import ResourceError, StageFailed
 
 logger = logging.getLogger("ai_editor")
 
-def validation(project_or_id: Any, config: Any, drive_service: Any = None, db: Any = None) -> Dict[str, Any]:
+def validation(
+    project_or_id: Any,
+    project_data: Any = None,
+    config: Any = None,
+    drive_service: Any = None,
+    db: Any = None,
+    **kwargs
+) -> Dict[str, Any]:
     """
     Validates input video files, checks Drive storage capacity,
     downloads videos locally, and verifies their integrity.
-    Supports both Project dataclass and string project_id arguments.
     """
     project_id = project_or_id.id if hasattr(project_or_id, "id") else str(project_or_id)
     
+    # Handle flexible parameter ordering
+    if db is None and hasattr(drive_service, 'collection'):
+        db, drive_service = drive_service, db
+        
     if db:
         update_progress(db, project_id, 'validation', 0.0, "Starting project validation...")
     
@@ -24,7 +34,7 @@ def validation(project_or_id: Any, config: Any, drive_service: Any = None, db: A
     os.makedirs(local_input_dir, exist_ok=True)
     
     # Check free space if drive_service provided
-    if drive_service:
+    if drive_service and hasattr(drive_service, 'files'):
         try:
             free_gb = get_free_space(drive_service)
             margin_gb = getattr(config, 'storage_safety_margin_gb', 2.0)
