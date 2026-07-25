@@ -44,10 +44,32 @@ STAGES_ORDER = [
     "packaging",
 ]
 
+
+def _load_or_rerun_stage(drive_service: Any, project_id: str, stage: str, config: Any, rerun_fn) -> Dict[str, Any]:
+    """Loads checkpoint from Drive. If missing or returns None, re-runs the stage instead of crashing."""
+    data = load_checkpoint(drive_service, project_id, stage, config)
+    if data is None:
+        logger.warning(f"Checkpoint for stage '{stage}' is missing or invalid — re-running stage.")
+        data = rerun_fn()
+    return data or {}
+
+
+def _should_run_stage(stage_name: str, resume_stage: str) -> bool:
+    """Returns True if the given stage should execute based on resume_stage ordering."""
+    if resume_stage == stage_name:
+        return True
+    try:
+        current_idx = STAGES_ORDER.index(stage_name)
+        resume_idx = STAGES_ORDER.index(resume_stage)
+        return current_idx >= resume_idx
+    except ValueError:
+        return True
+
+
 def run_pipeline(project_id: str, config: Any, drive_service: Any, db: Any) -> bool:
     """Executes the full V2 Multimodal AI Editing Pipeline for a given project."""
     logger.info(f"=== Starting AI Editor V2 Pipeline for Project [{project_id}] ===")
-    
+
     workspace_dir = f"/tmp/ai_editor_{project_id}"
     os.makedirs(workspace_dir, exist_ok=True)
 
@@ -57,7 +79,7 @@ def run_pipeline(project_id: str, config: Any, drive_service: Any, db: Any) -> b
         proj_doc = proj_ref.get()
         if not proj_doc.exists:
             raise ValueError(f"Project [{project_id}] does not exist in Firestore.")
-        
+
         project_data = proj_doc.to_dict()
         update_project_status(db, project_id, "processing", progress=0.05, current_stage="validation")
 
@@ -68,73 +90,102 @@ def run_pipeline(project_id: str, config: Any, drive_service: Any, db: Any) -> b
         resume_stage = determine_resume_stage(db, project_id)
         logger.info(f"Resume stage determined: {resume_stage}")
 
-        # Local state storage across stage execution
         state: Dict[str, Any] = {}
 
-        # Stage 1: Validation
+        # ── Stage 1: Validation ──────────────────────────────────────────────
         if _should_run_stage("validation", resume_stage):
             update_project_status(db, project_id, "processing", progress=0.10, current_stage="validation")
             state["validation"] = run_validation(project_id, project_data, config, drive_service, db)
             save_checkpoint(db, drive_service, project_id, "validation", state["validation"], config)
         else:
-            state["validation"] = load_checkpoint(drive_service, project_id, "validation", config)
+            state["validation"] = _load_or_rerun_stage(
+                drive_service, project_id, "validation", config,
+                lambda: run_validation(project_id, project_data, config, drive_service, db)
+            )
 
-        video_path = state["validation"].get("local_video_path")
+        video_path = (state["validation"] or {}).get("local_video_path")
 
-        # Stage 2: Video Analysis
+        # ── Stage 2: Video Analysis ──────────────────────────────────────────
         if _should_run_stage("video_analysis", resume_stage):
             update_project_status(db, project_id, "processing", progress=0.20, current_stage="video_analysis")
             state["video_analysis"] = run_video_analysis(project_id, video_path, config, db)
             save_checkpoint(db, drive_service, project_id, "video_analysis", state["video_analysis"], config)
         else:
-            state["video_analysis"] = load_checkpoint(drive_service, project_id, "video_analysis", config)
+            state["video_analysis"] = _load_or_rerun_stage(
+                drive_service, project_id, "video_analysis", config,
+                lambda: run_video_analysis(project_id, video_path, config, db)
+            )
 
-        # Stage 3: Audio Analysis
+        # ── Stage 3: Audio Analysis ──────────────────────────────────────────
         if _should_run_stage("audio_analysis", resume_stage):
             update_project_status(db, project_id, "processing", progress=0.30, current_stage="audio_analysis")
             state["audio_analysis"] = run_audio_analysis(project_id, video_path, config, db)
             save_checkpoint(db, drive_service, project_id, "audio_analysis", state["audio_analysis"], config)
         else:
-            state["audio_analysis"] = load_checkpoint(drive_service, project_id, "audio_analysis", config)
+            state["audio_analysis"] = _load_or_rerun_stage(
+                drive_service, project_id, "audio_analysis", config,
+                lambda: run_audio_analysis(project_id, video_path, config, db)
+            )
 
-        # Stage 4: Transcription
+        # ── Stage 4: Transcription ───────────────────────────────────────────
         if _should_run_stage("transcription", resume_stage):
             update_project_status(db, project_id, "processing", progress=0.40, current_stage="transcription")
             state["transcription"] = run_transcription(project_id, video_path, config, db)
             save_checkpoint(db, drive_service, project_id, "transcription", state["transcription"], config)
         else:
-            state["transcription"] = load_checkpoint(drive_service, project_id, "transcription", config)
+            state["transcription"] = _load_or_rerun_stage(
+                drive_service, project_id, "transcription", config,
+                lambda: run_transcription(project_id, video_path, config, db)
+            )
 
-        transcript_data = state["transcription"].get("segments", [])
+        transcript_data = (state["transcription"] or {}).get("segments", [])
 
-        # Stage 5: Multimodal AI Reasoning (Local LLM Qwen)
+        # ── Stage 5: Multimodal AI Reasoning ────────────────────────────────
         if _should_run_stage("ai_reasoning", resume_stage):
             update_project_status(db, project_id, "processing", progress=0.50, current_stage="ai_reasoning")
             state["ai_reasoning"] = run_multimodal_ai_reasoning(
-                project_id, transcript_data, state["video_analysis"], state["audio_analysis"], style_profile, db, config
+                project_id, transcript_data,
+                state["video_analysis"], state["audio_analysis"],
+                style_profile, db, config
             )
             save_checkpoint(db, drive_service, project_id, "ai_reasoning", state["ai_reasoning"], config)
         else:
-            state["ai_reasoning"] = load_checkpoint(drive_service, project_id, "ai_reasoning", config)
+            state["ai_reasoning"] = _load_or_rerun_stage(
+                drive_service, project_id, "ai_reasoning", config,
+                lambda: run_multimodal_ai_reasoning(
+                    project_id, transcript_data,
+                    state["video_analysis"], state["audio_analysis"],
+                    style_profile, db, config
+                )
+            )
 
-        edit_decisions = state["ai_reasoning"].get("edit_decisions", [])
+        edit_decisions = (state["ai_reasoning"] or {}).get("edit_decisions", [])
 
-        # Stage 6: Cut Planning & Zoom Planning
+        # ── Stage 6: Cut Planning ────────────────────────────────────────────
         if _should_run_stage("cut_planning", resume_stage):
             update_project_status(db, project_id, "processing", progress=0.60, current_stage="cut_planning")
             state["cut_planning"] = run_cut_planning(project_id, edit_decisions, style_profile, config, db)
             save_checkpoint(db, drive_service, project_id, "cut_planning", state["cut_planning"], config)
         else:
-            state["cut_planning"] = load_checkpoint(drive_service, project_id, "cut_planning", config)
+            state["cut_planning"] = _load_or_rerun_stage(
+                drive_service, project_id, "cut_planning", config,
+                lambda: run_cut_planning(project_id, edit_decisions, style_profile, config, db)
+            )
 
+        # ── Stage 6b: Zoom Planning ──────────────────────────────────────────
         if _should_run_stage("zoom_planning", resume_stage):
             update_project_status(db, project_id, "processing", progress=0.65, current_stage="zoom_planning")
-            state["zoom_planning"] = run_zoom_planning(project_id, state["cut_planning"], transcript_data, config, db)
+            state["zoom_planning"] = run_zoom_planning(
+                project_id, state["cut_planning"], transcript_data, config, db
+            )
             save_checkpoint(db, drive_service, project_id, "zoom_planning", state["zoom_planning"], config)
         else:
-            state["zoom_planning"] = load_checkpoint(drive_service, project_id, "zoom_planning", config)
+            state["zoom_planning"] = _load_or_rerun_stage(
+                drive_service, project_id, "zoom_planning", config,
+                lambda: run_zoom_planning(project_id, state["cut_planning"], transcript_data, config, db)
+            )
 
-        # Stage 7: Rendering
+        # ── Stage 7: Rendering ───────────────────────────────────────────────
         rendered_output_path = os.path.join(workspace_dir, f"edited_{project_id}.mp4")
         if _should_run_stage("rendering", resume_stage):
             update_project_status(db, project_id, "processing", progress=0.75, current_stage="rendering")
@@ -143,9 +194,14 @@ def run_pipeline(project_id: str, config: Any, drive_service: Any, db: Any) -> b
             )
             save_checkpoint(db, drive_service, project_id, "rendering", state["rendering"], config)
         else:
-            state["rendering"] = load_checkpoint(drive_service, project_id, "rendering", config)
+            state["rendering"] = _load_or_rerun_stage(
+                drive_service, project_id, "rendering", config,
+                lambda: run_rendering(
+                    project_id, video_path, state["zoom_planning"], rendered_output_path, config, db
+                )
+            )
 
-        # Stage 8: Dedicated Shorts Intelligence
+        # ── Stage 8: Shorts Detection ────────────────────────────────────────
         shorts_dir = os.path.join(workspace_dir, "shorts")
         if _should_run_stage("shorts_detection", resume_stage):
             update_project_status(db, project_id, "processing", progress=0.85, current_stage="shorts_detection")
@@ -154,25 +210,31 @@ def run_pipeline(project_id: str, config: Any, drive_service: Any, db: Any) -> b
             )
             save_checkpoint(db, drive_service, project_id, "shorts_detection", state["shorts_detection"], config)
         else:
-            state["shorts_detection"] = load_checkpoint(drive_service, project_id, "shorts_detection", config)
+            state["shorts_detection"] = _load_or_rerun_stage(
+                drive_service, project_id, "shorts_detection", config,
+                lambda: run_shorts_detection(project_id, video_path, transcript_data, shorts_dir, config, db)
+            )
 
-        # Stage 9: Metadata Generation
+        # ── Stage 9: Metadata Generation ────────────────────────────────────
         if _should_run_stage("metadata_generation", resume_stage):
             update_project_status(db, project_id, "processing", progress=0.90, current_stage="metadata_generation")
             state["metadata_generation"] = run_metadata_generation(project_id, transcript_data, config, db)
             save_checkpoint(db, drive_service, project_id, "metadata_generation", state["metadata_generation"], config)
         else:
-            state["metadata_generation"] = load_checkpoint(drive_service, project_id, "metadata_generation", config)
+            state["metadata_generation"] = _load_or_rerun_stage(
+                drive_service, project_id, "metadata_generation", config,
+                lambda: run_metadata_generation(project_id, transcript_data, config, db)
+            )
 
-        # Stage 10: Packaging & Upload
+        # ── Stage 10: Packaging & Upload ─────────────────────────────────────
         if _should_run_stage("packaging", resume_stage):
             update_project_status(db, project_id, "processing", progress=0.95, current_stage="packaging")
             state["packaging"] = run_packaging(
                 project_id,
                 rendered_output_path,
-                state["shorts_detection"].get("shorts", []),
-                state["metadata_generation"],
-                state["ai_reasoning"].get("edit_decisions", []),
+                (state["shorts_detection"] or {}).get("shorts", []),
+                state["metadata_generation"] or {},
+                (state["ai_reasoning"] or {}).get("edit_decisions", []),
                 workspace_dir,
                 drive_service,
                 config,
@@ -180,11 +242,25 @@ def run_pipeline(project_id: str, config: Any, drive_service: Any, db: Any) -> b
             )
             save_checkpoint(db, drive_service, project_id, "packaging", state["packaging"], config)
         else:
-            state["packaging"] = load_checkpoint(drive_service, project_id, "packaging", config)
+            state["packaging"] = _load_or_rerun_stage(
+                drive_service, project_id, "packaging", config,
+                lambda: run_packaging(
+                    project_id,
+                    rendered_output_path,
+                    (state["shorts_detection"] or {}).get("shorts", []),
+                    state["metadata_generation"] or {},
+                    (state["ai_reasoning"] or {}).get("edit_decisions", []),
+                    workspace_dir,
+                    drive_service,
+                    config,
+                    db
+                )
+            )
 
-        # Update final project completion status in Firestore
-        zip_drive_url = state["packaging"].get("zip_drive_url") or state["packaging"].get("drive_url", "")
-        preview_drive_url = state["packaging"].get("preview_drive_url", "")
+        # ── Final: Firestore completion update ───────────────────────────────
+        packaging_out = state["packaging"] or {}
+        zip_drive_url = packaging_out.get("zip_drive_url") or packaging_out.get("drive_url", "")
+        preview_drive_url = packaging_out.get("preview_drive_url", "")
 
         proj_ref.update({
             "status": "completed",
@@ -194,21 +270,20 @@ def run_pipeline(project_id: str, config: Any, drive_service: Any, db: Any) -> b
             "output": {
                 "edited_video_url": preview_drive_url or zip_drive_url,
                 "output_zip_url": zip_drive_url,
-                "shorts": state["shorts_detection"].get("shorts", []),
-                "metadata": state["metadata_generation"],
-                "sample_decisions": state["ai_reasoning"].get("edit_decisions", [])[:5]
+                "shorts": (state["shorts_detection"] or {}).get("shorts", []),
+                "metadata": state["metadata_generation"] or {},
+                "sample_decisions": (state["ai_reasoning"] or {}).get("edit_decisions", [])[:5]
             },
             "updated_at": getattr(db, "SERVER_TIMESTAMP", None)
         })
 
-        # Send completion notification email
         send_email(
             to=getattr(config, "gmail_recipient", "creator@example.com"),
             subject=f"[AI Editor V2] Project Completed: {project_data.get('name')}",
             body_text=(
                 f"Your AI video edit for '{project_data.get('name')}' is ready!\n\n"
                 f"Download Package: {zip_drive_url}\n"
-                f"Shorts Generated: {state['shorts_detection'].get('shorts_count', 0)}\n\n"
+                f"Shorts Generated: {(state['shorts_detection'] or {}).get('shorts_count', 0)}\n\n"
                 f"Log into your Web Dashboard to review the edit and rate the output."
             ),
             config=config
@@ -219,16 +294,17 @@ def run_pipeline(project_id: str, config: Any, drive_service: Any, db: Any) -> b
 
     except Exception as e:
         logger.error(f"❌ Project [{project_id}] failed during execution: {str(e)}", exc_info=True)
-        
-        # Update Firestore failure status
-        proj_ref = db.collection("projects").document(project_id)
-        proj_ref.update({
-            "status": "failed",
-            "status_message": f"Pipeline failure: {str(e)}",
-            "updated_at": getattr(db, "SERVER_TIMESTAMP", None)
-        })
 
-        # Send failure diagnostic notification email
+        try:
+            proj_ref = db.collection("projects").document(project_id)
+            proj_ref.update({
+                "status": "failed",
+                "status_message": f"Pipeline failure: {str(e)}",
+                "updated_at": getattr(db, "SERVER_TIMESTAMP", None)
+            })
+        except Exception:
+            pass
+
         send_email(
             to=getattr(config, "gmail_recipient", "creator@example.com"),
             subject=f"[AI Editor V2 Alert] Project Processing Failed: {project_id}",
@@ -241,15 +317,3 @@ def run_pipeline(project_id: str, config: Any, drive_service: Any, db: Any) -> b
             config=config
         )
         return False
-
-def _should_run_stage(stage_name: str, resume_stage: str) -> bool:
-    """Returns True if the given stage should execute based on resume_stage ordering."""
-    if resume_stage == stage_name:
-        return True
-    
-    try:
-        current_idx = STAGES_ORDER.index(stage_name)
-        resume_idx = STAGES_ORDER.index(resume_stage)
-        return current_idx >= resume_idx
-    except ValueError:
-        return True
