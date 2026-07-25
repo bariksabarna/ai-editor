@@ -2,7 +2,6 @@ import React, { useState } from 'react'
 
 export default function NewProjectModal({ isOpen, onClose, onCreate }) {
   const [name, setName] = useState('')
-  const [drivePath, setDrivePath] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
   if (!isOpen) return null
@@ -12,24 +11,9 @@ export default function NewProjectModal({ isOpen, onClose, onCreate }) {
     if (!name.trim()) return
 
     setSubmitting(true)
-
     try {
-      const rawPath = drivePath.trim()
-
-      let fileId = rawPath
-
-      const match = rawPath.match(/\/file\/d\/([^/]+)/)
-
-      if (match) {
-        fileId = match[1]
-      }
-
-      const paths = fileId ? [fileId] : []
-
-      await onCreate(name.trim(), paths)
-
+      await onCreate(name.trim(), [])
       setName('')
-      setDrivePath('')
       onClose()
     } catch (err) {
       alert('Failed to create project: ' + err.message)
@@ -58,12 +42,28 @@ export default function NewProjectModal({ isOpen, onClose, onCreate }) {
           Create New Project
         </h2>
 
+        {/* Info banner */}
+        <div style={{
+          background: 'rgba(99,102,241,0.12)',
+          border: '1px solid rgba(99,102,241,0.3)',
+          borderRadius: '10px',
+          padding: '12px 14px',
+          marginBottom: '20px',
+          fontSize: '13px',
+          color: 'var(--text-muted)',
+          lineHeight: '1.6'
+        }}>
+          📁 Before starting, make sure your screen recording is uploaded to:<br/>
+          <code style={{ color: 'var(--accent)', fontSize: '12px' }}>
+            MyDrive → ai_editor → input → input_video.mp4
+          </code>
+        </div>
+
         <form onSubmit={handleSubmit}>
           <div className="field">
             <label className="label">
               Project Title
             </label>
-
             <input
               type="text"
               className="input"
@@ -72,24 +72,6 @@ export default function NewProjectModal({ isOpen, onClose, onCreate }) {
               onChange={(e) => setName(e.target.value)}
               required
             />
-          </div>
-
-          <div className="field">
-            <label className="label">
-              Google Drive Video Link (Optional)
-            </label>
-
-            <input
-              type="text"
-              className="input"
-              placeholder="Paste Google Drive sharing link"
-              value={drivePath}
-              onChange={(e) => setDrivePath(e.target.value)}
-            />
-
-            <span className="text-xs text-muted mt-4 block">
-              Upload the video to your AI Editor input folder, then paste its Google Drive sharing link here.
-            </span>
           </div>
 
           <div className="flex gap-12 mt-20">
