@@ -12,8 +12,8 @@ from typing import Dict, Any, Optional
 
 logger = logging.getLogger(__name__)
 
-# Default model ID for local execution in Colab T4 GPU
-DEFAULT_MODEL_ID = "Qwen/Qwen2.5-7B-Instruct"
+# Default model ID under 10GB for fast Colab execution (~6.0 GB download)
+DEFAULT_MODEL_ID = "Qwen/Qwen2.5-3B-Instruct"
 
 class LocalLLMClient:
     """Local LLM interface for Qwen models using HuggingFace Transformers & PyTorch."""
@@ -39,18 +39,15 @@ class LocalLLMClient:
             import torch
             from transformers import AutoTokenizer, AutoModelForCausalLM
 
-            # Determine device (cuda if GPU available)
             device = "cuda" if torch.cuda.is_available() else "cpu"
             logger.info(f"Using compute device: {device}")
 
-            # Load Tokenizer
             self.tokenizer = AutoTokenizer.from_pretrained(
                 self.model_id,
                 cache_dir=self.cache_dir,
                 trust_remote_code=True
             )
 
-            # Load Model with float16 / 8-bit quantization for Colab T4 GPU
             load_kwargs = {
                 "cache_dir": self.cache_dir,
                 "trust_remote_code": True,
@@ -86,7 +83,6 @@ class LocalLLMClient:
                 messages.append({"role": "system", "content": system_prompt})
             messages.append({"role": "user", "content": prompt})
 
-            # Format chat prompt
             formatted_prompt = self.tokenizer.apply_chat_template(
                 messages,
                 tokenize=False,
@@ -105,7 +101,6 @@ class LocalLLMClient:
                     do_sample=True,
                 )
 
-            # Extract generated response tokens only
             generated_ids = [
                 output_ids[len(input_ids):]
                 for input_ids, output_ids in zip(model_inputs.input_ids, generated_ids)
@@ -127,7 +122,6 @@ class LocalLLMClient:
 
         response_text = self.generate_reasoning(prompt, system_prompt=full_system_prompt)
         
-        # Clean response string of markdown backticks if present
         clean_text = response_text.strip()
         if clean_text.startswith("```json"):
             clean_text = clean_text[7:]
