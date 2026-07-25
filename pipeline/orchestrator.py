@@ -1,158 +1,254 @@
+"""
+Pipeline Orchestrator for AI Editor V2.
+Orchestrates the multimodal video editing workflow:
+Validation -> Video Analysis -> Audio Analysis -> Transcription -> Multimodal AI Reasoning -> Cut & Zoom Planning -> Rendering -> Shorts Intelligence -> Metadata Generation -> Packaging & Email.
+Saves stage checkpoints to Drive & Firestore and ensures strict failure reporting.
+"""
+
+import os
 import time
 import logging
-import datetime
-from typing import Optional, Dict, Any
+from typing import Dict, Any, Optional
 
-from pipeline.models import Project
-from pipeline.firestore_client import get_project, get_style_profile
-from pipeline.utils.checkpoint_manager import load_checkpoint_data, save_checkpoint, cleanup_checkpoints
-from pipeline.utils.retry import run_stage_with_retry, StageFailed
-from pipeline.email_sender import send_completion_email, send_failure_email
+from pipeline.drive import download_file, upload_file
+from pipeline.firestore_client import update_project_status
+from pipeline.email_sender import send_email
+from pipeline.utils.checkpoint_manager import save_checkpoint, load_checkpoint, determine_resume_stage
 
-# Import stages
-from pipeline.stages import (
-    validation,
-    transcription,
-    activity_detection,
-    importance_detection,
-    cut_planning,
-    zoom_planning,
-    shorts_detection,
-    metadata_generation,
-    rendering,
-    packaging
-)
+# Pipeline Stages
+from pipeline.stages.validation import run_validation
+from pipeline.stages.video_analysis import run_video_analysis
+from pipeline.stages.audio_analysis import run_audio_analysis
+from pipeline.stages.transcription import run_transcription
+from pipeline.stages.ai_reasoning import run_multimodal_ai_reasoning
+from pipeline.stages.cut_planning import run_cut_planning
+from pipeline.stages.zoom_planning import run_zoom_planning
+from pipeline.stages.rendering import run_rendering
+from pipeline.stages.shorts_detection import run_shorts_detection
+from pipeline.stages.metadata_generation import run_metadata_generation
+from pipeline.stages.packaging import run_packaging
 
-logger = logging.getLogger("ai_editor")
+logger = logging.getLogger(__name__)
 
-ALL_STAGES = [
-    'validation',
-    'transcription',
-    'activity_detection',
-    'importance_detection',
-    'cut_planning',
-    'zoom_planning',
-    'shorts_detection',
-    'metadata_generation',
-    'rendering',
-    'packaging'
+STAGES_ORDER = [
+    "validation",
+    "video_analysis",
+    "audio_analysis",
+    "transcription",
+    "ai_reasoning",
+    "cut_planning",
+    "zoom_planning",
+    "rendering",
+    "shorts_detection",
+    "metadata_generation",
+    "packaging",
 ]
 
-def format_duration(seconds: float) -> str:
-    """Formats float seconds into a readable string (e.g. 1h 23m 45s)."""
-    m, s = divmod(int(seconds), 60)
-    h, m = divmod(m, 60)
-    return f"{h}h {m}m {s}s" if h > 0 else f"{m}m {s}s"
-
 def run_pipeline(project_id: str, config: Any, drive_service: Any, db: Any) -> bool:
-    """
-    Orchestrates the entire end-to-end processing pipeline for a project,
-    supporting resumption from checkpoints and handling stage errors.
-    """
-    logger.info(f"Starting pipeline orchestration for project: {project_id}")
-    start_time = time.time()
+    """Executes the full V2 Multimodal AI Editing Pipeline for a given project."""
+    logger.info(f"=== Starting AI Editor V2 Pipeline for Project [{project_id}] ===")
     
-    # 1. Fetch project from Firestore
-    project = get_project(db, project_id)
-    if not project:
-        logger.error(f"Project {project_id} not found in Firestore.")
-        return False
-        
-    # Check if project is already completed
-    if project.status == 'completed':
-        logger.info(f"Project {project_id} is already completed. Skipping processing.")
-        return True
-        
-    # 2. Mark project status to processing if it was pending
-    if project.status == 'pending':
-        db.collection('projects').document(project_id).update({
-            'status': 'processing',
-            'started_at': datetime.datetime.utcnow()
-        })
-        project.status = 'processing'
-        
-    completed_stages = set(project.checkpoint_stages or [])
-    context: Dict[str, Any] = {}
-    
-    # 3. Load completed stage data from checkpoints to populate execution context
-    for stage in ALL_STAGES:
-        if stage in completed_stages:
-            logger.info(f"Loading checkpoint for completed stage '{stage}'...")
-            data = load_checkpoint_data(drive_service, project_id, stage, config.drive_checkpoints_folder)
-            if not data:
-                logger.warning(f"Checkpoint data for stage '{stage}' is missing. Forcing rebuild from this stage...")
-                # Remove this stage and all subsequent stages from completed list to trigger rebuild
-                idx = ALL_STAGES.index(stage)
-                for reset_stage in ALL_STAGES[idx:]:
-                    if reset_stage in completed_stages:
-                        completed_stages.remove(reset_stage)
-                break
-            else:
-                context[stage] = data
-                
-    # 4. Sequentially execute remaining stages
-    for stage in ALL_STAGES:
-        if stage in completed_stages:
-            logger.info(f"Skipping completed stage: {stage}")
-            continue
-            
-        logger.info(f"========== Starting Stage: {stage} ==========")
-        stage_start = time.time()
-        
-        try:
-            if stage == 'validation':
-                output = run_stage_with_retry(validation, project, db, config, config.max_retries_per_stage, drive_service, db)
-            elif stage == 'transcription':
-                output = run_stage_with_retry(transcription, project, db, config, config.max_retries_per_stage, context['validation'], db)
-            elif stage == 'activity_detection':
-                output = run_stage_with_retry(activity_detection, project, db, config, config.max_retries_per_stage, context['validation'], db)
-            elif stage == 'importance_detection':
-                output = run_stage_with_retry(importance_detection, project, db, config, config.max_retries_per_stage, context['transcription'], context['activity_detection'], db)
-            elif stage == 'cut_planning':
-                output = run_stage_with_retry(cut_planning, project, db, config, config.max_retries_per_stage, context['importance_detection'], context['activity_detection'], db)
-            elif stage == 'zoom_planning':
-                output = run_stage_with_retry(zoom_planning, project, db, config, config.max_retries_per_stage, context['validation'], context['importance_detection'], context['cut_planning'], db)
-            elif stage == 'shorts_detection':
-                output = run_stage_with_retry(shorts_detection, project, db, config, config.max_retries_per_stage, context['validation'], context['importance_detection'], db)
-            elif stage == 'metadata_generation':
-                output = run_stage_with_retry(metadata_generation, project, db, config, config.max_retries_per_stage, context['transcription'], db)
-            elif stage == 'rendering':
-                output = run_stage_with_retry(rendering, project, db, config, config.max_retries_per_stage, context['validation'], context['cut_planning'], context['zoom_planning'], context['shorts_detection'], db)
-            elif stage == 'packaging':
-                output = run_stage_with_retry(packaging, project, db, config, config.max_retries_per_stage, context['validation'], context['cut_planning'], context['metadata_generation'], context['rendering'], drive_service, db)
-            else:
-                raise ValueError(f"Unknown stage name: {stage}")
-                
-            # Save output to context and write checkpoint
-            context[stage] = output
-            save_checkpoint(db, drive_service, project_id, stage, output, config.drive_checkpoints_folder)
-            completed_stages.add(stage)
-            
-            logger.info(f"Completed stage '{stage}' in {time.time() - stage_start:.2f} seconds.")
-            
-        except StageFailed as e:
-            logger.error(f"Stage '{stage}' failed permanently: {e}")
-            # The failure is already registered in Firestore and email sent by run_stage_with_retry
-            return False
-        except Exception as e:
-            logger.error(f"Unexpected error in stage '{stage}': {e}")
-            send_failure_email(project, stage, str(e), config, db)
-            return False
-            
-    # 5. Success cleanup and notification
-    total_time_str = format_duration(time.time() - start_time)
-    logger.info(f"Pipeline finished successfully in {total_time_str}!")
-    
-    # Reload project to get latest updated values (like duration, counts, etc.)
-    project = get_project(db, project_id)
-    
-    # Send success completion email
-    send_completion_email(project, total_time_str, config)
-    
-    # Delete temporary checkpoint files from Google Drive
+    workspace_dir = f"/tmp/ai_editor_{project_id}"
+    os.makedirs(workspace_dir, exist_ok=True)
+
     try:
-        cleanup_checkpoints(drive_service, project_id, config.drive_checkpoints_folder)
-    except Exception as cleanup_err:
-        logger.warning(f"Checkpoints cleanup failed: {cleanup_err}")
+        # Get project document from Firestore
+        proj_ref = db.collection("projects").document(project_id)
+        proj_doc = proj_ref.get()
+        if not proj_doc.exists:
+            raise ValueError(f"Project [{project_id}] does not exist in Firestore.")
         
-    return True
+        project_data = proj_doc.to_dict()
+        update_project_status(db, project_id, "processing", progress=0.05, current_stage="validation")
+
+        # Load style profile
+        style_profile_ref = db.collection("style_profile").document("current").get()
+        style_profile = style_profile_ref.to_dict() if style_profile_ref.exists else {}
+
+        resume_stage = determine_resume_stage(db, project_id)
+        logger.info(f"Resume stage determined: {resume_stage}")
+
+        # Local state storage across stage execution
+        state: Dict[str, Any] = {}
+
+        # Stage 1: Validation
+        if _should_run_stage("validation", resume_stage):
+            update_project_status(db, project_id, "processing", progress=0.10, current_stage="validation")
+            state["validation"] = run_validation(project_id, project_data, config, drive_service)
+            save_checkpoint(db, drive_service, project_id, "validation", state["validation"], config)
+        else:
+            state["validation"] = load_checkpoint(drive_service, project_id, "validation", config)
+
+        video_path = state["validation"].get("local_video_path")
+
+        # Stage 2: Video Analysis
+        if _should_run_stage("video_analysis", resume_stage):
+            update_project_status(db, project_id, "processing", progress=0.20, current_stage="video_analysis")
+            state["video_analysis"] = run_video_analysis(project_id, video_path, config)
+            save_checkpoint(db, drive_service, project_id, "video_analysis", state["video_analysis"], config)
+        else:
+            state["video_analysis"] = load_checkpoint(drive_service, project_id, "video_analysis", config)
+
+        # Stage 3: Audio Analysis
+        if _should_run_stage("audio_analysis", resume_stage):
+            update_project_status(db, project_id, "processing", progress=0.30, current_stage="audio_analysis")
+            state["audio_analysis"] = run_audio_analysis(project_id, video_path, config)
+            save_checkpoint(db, drive_service, project_id, "audio_analysis", state["audio_analysis"], config)
+        else:
+            state["audio_analysis"] = load_checkpoint(drive_service, project_id, "audio_analysis", config)
+
+        # Stage 4: Transcription
+        if _should_run_stage("transcription", resume_stage):
+            update_project_status(db, project_id, "processing", progress=0.40, current_stage="transcription")
+            state["transcription"] = run_transcription(project_id, video_path, config)
+            save_checkpoint(db, drive_service, project_id, "transcription", state["transcription"], config)
+        else:
+            state["transcription"] = load_checkpoint(drive_service, project_id, "transcription", config)
+
+        transcript_data = state["transcription"].get("segments", [])
+
+        # Stage 5: Multimodal AI Reasoning (Local LLM Qwen)
+        if _should_run_stage("ai_reasoning", resume_stage):
+            update_project_status(db, project_id, "processing", progress=0.50, current_stage="ai_reasoning")
+            state["ai_reasoning"] = run_multimodal_ai_reasoning(
+                project_id, transcript_data, state["video_analysis"], state["audio_analysis"], style_profile, db, config
+            )
+            save_checkpoint(db, drive_service, project_id, "ai_reasoning", state["ai_reasoning"], config)
+        else:
+            state["ai_reasoning"] = load_checkpoint(drive_service, project_id, "ai_reasoning", config)
+
+        edit_decisions = state["ai_reasoning"].get("edit_decisions", [])
+
+        # Stage 6: Cut Planning & Zoom Planning
+        if _should_run_stage("cut_planning", resume_stage):
+            update_project_status(db, project_id, "processing", progress=0.60, current_stage="cut_planning")
+            state["cut_planning"] = run_cut_planning(project_id, edit_decisions, style_profile, config)
+            save_checkpoint(db, drive_service, project_id, "cut_planning", state["cut_planning"], config)
+        else:
+            state["cut_planning"] = load_checkpoint(drive_service, project_id, "cut_planning", config)
+
+        if _should_run_stage("zoom_planning", resume_stage):
+            update_project_status(db, project_id, "processing", progress=0.65, current_stage="zoom_planning")
+            state["zoom_planning"] = run_zoom_planning(project_id, state["cut_planning"], transcript_data, config)
+            save_checkpoint(db, drive_service, project_id, "zoom_planning", state["zoom_planning"], config)
+        else:
+            state["zoom_planning"] = load_checkpoint(drive_service, project_id, "zoom_planning", config)
+
+        # Stage 7: Rendering
+        rendered_output_path = os.path.join(workspace_dir, f"edited_{project_id}.mp4")
+        if _should_run_stage("rendering", resume_stage):
+            update_project_status(db, project_id, "processing", progress=0.75, current_stage="rendering")
+            state["rendering"] = run_rendering(
+                project_id, video_path, state["zoom_planning"], rendered_output_path, config
+            )
+            save_checkpoint(db, drive_service, project_id, "rendering", state["rendering"], config)
+        else:
+            state["rendering"] = load_checkpoint(drive_service, project_id, "rendering", config)
+
+        # Stage 8: Dedicated Shorts Intelligence
+        shorts_dir = os.path.join(workspace_dir, "shorts")
+        if _should_run_stage("shorts_detection", resume_stage):
+            update_project_status(db, project_id, "processing", progress=0.85, current_stage="shorts_detection")
+            state["shorts_detection"] = run_shorts_detection(
+                project_id, video_path, transcript_data, shorts_dir, config
+            )
+            save_checkpoint(db, drive_service, project_id, "shorts_detection", state["shorts_detection"], config)
+        else:
+            state["shorts_detection"] = load_checkpoint(drive_service, project_id, "shorts_detection", config)
+
+        # Stage 9: Metadata Generation
+        if _should_run_stage("metadata_generation", resume_stage):
+            update_project_status(db, project_id, "processing", progress=0.90, current_stage="metadata_generation")
+            state["metadata_generation"] = run_metadata_generation(project_id, transcript_data, config)
+            save_checkpoint(db, drive_service, project_id, "metadata_generation", state["metadata_generation"], config)
+        else:
+            state["metadata_generation"] = load_checkpoint(drive_service, project_id, "metadata_generation", config)
+
+        # Stage 10: Packaging & Upload
+        if _should_run_stage("packaging", resume_stage):
+            update_project_status(db, project_id, "processing", progress=0.95, current_stage="packaging")
+            state["packaging"] = run_packaging(
+                project_id,
+                rendered_output_path,
+                state["shorts_detection"].get("shorts", []),
+                state["metadata_generation"],
+                state["ai_reasoning"].get("edit_decisions", []),
+                workspace_dir,
+                drive_service,
+                config
+            )
+            save_checkpoint(db, drive_service, project_id, "packaging", state["packaging"], config)
+        else:
+            state["packaging"] = load_checkpoint(drive_service, project_id, "packaging", config)
+
+        # Update final project completion status in Firestore
+        zip_drive_url = state["packaging"].get("zip_drive_url") or state["packaging"].get("drive_url", "")
+        preview_drive_url = state["packaging"].get("preview_drive_url", "")
+
+        proj_ref.update({
+            "status": "completed",
+            "progress": 1.0,
+            "current_stage": "completed",
+            "status_message": "Pipeline processing completed successfully.",
+            "output": {
+                "edited_video_url": preview_drive_url or zip_drive_url,
+                "output_zip_url": zip_drive_url,
+                "shorts": state["shorts_detection"].get("shorts", []),
+                "metadata": state["metadata_generation"],
+                "sample_decisions": state["ai_reasoning"].get("edit_decisions", [])[:5]
+            },
+            "updated_at": getattr(db, "SERVER_TIMESTAMP", None)
+        })
+
+        # Send completion notification email
+        send_email(
+            to=getattr(config, "gmail_recipient", "creator@example.com"),
+            subject=f"[AI Editor V2] Project Completed: {project_data.get('name')}",
+            body_text=(
+                f"Your AI video edit for '{project_data.get('name')}' is ready!\n\n"
+                f"Download Package: {zip_drive_url}\n"
+                f"Shorts Generated: {state['shorts_detection'].get('shorts_count', 0)}\n\n"
+                f"Log into your Web Dashboard to review the edit and rate the output."
+            ),
+            config=config
+        )
+
+        logger.info(f"🎉 Project [{project_id}] processing completed successfully!")
+        return True
+
+    except Exception as e:
+        logger.error(f"❌ Project [{project_id}] failed during execution: {str(e)}", exc_info=True)
+        
+        # Update Firestore failure status
+        proj_ref = db.collection("projects").document(project_id)
+        proj_ref.update({
+            "status": "failed",
+            "status_message": f"Pipeline failure: {str(e)}",
+            "updated_at": getattr(db, "SERVER_TIMESTAMP", None)
+        })
+
+        # Send failure diagnostic notification email
+        send_email(
+            to=getattr(config, "gmail_recipient", "creator@example.com"),
+            subject=f"[AI Editor V2 Alert] Project Processing Failed: {project_id}",
+            body_text=(
+                f"Project {project_id} failed during pipeline processing.\n\n"
+                f"Diagnostic Error: {str(e)}\n\n"
+                f"All stage checkpoints have been saved to Google Drive. "
+                f"You can resume execution from the last valid checkpoint via your Web Dashboard."
+            ),
+            config=config
+        )
+        return False
+
+def _should_run_stage(stage_name: str, resume_stage: str) -> bool:
+    """Returns True if the given stage should execute based on resume_stage ordering."""
+    if resume_stage == stage_name:
+        return True
+    
+    try:
+        current_idx = STAGES_ORDER.index(stage_name)
+        resume_idx = STAGES_ORDER.index(resume_stage)
+        return current_idx >= resume_idx
+    except ValueError:
+        return True

@@ -52,6 +52,17 @@ def get_video_dimensions(file_path: str) -> Tuple[int, int]:
     return 1920, 1080
 
 
+def get_video_metadata(file_path: str) -> Dict[str, Any]:
+    """Returns consolidated metadata dictionary (duration, width, height)."""
+    duration = get_video_duration(file_path)
+    width, height = get_video_dimensions(file_path)
+    return {
+        "duration": duration,
+        "width": width,
+        "height": height
+    }
+
+
 def get_atempo_filter(multiplier: float) -> str:
     """
     Builds a chained atempo filter string for arbitrary speed multipliers.
@@ -71,21 +82,20 @@ def get_atempo_filter(multiplier: float) -> str:
 
 def extract_clip(
     input_path: str,
-    output_path: str,
     start: float,
-    end: float,
+    duration: float,
+    output_path: str,
     video_filter: Optional[str] = None,
     audio_filter: Optional[str] = None,
     crf: int = 21,
     audio_bitrate: str = "128k",
 ) -> None:
     """
-    Extracts a clip from input_path between [start, end] seconds.
+    Extracts a clip from input_path between start and start+duration seconds.
     Optionally applies video and/or audio filter strings.
     Output is always re-encoded to H.264/AAC.
     Raises RuntimeError on FFmpeg failure.
     """
-    duration = end - start
     if duration <= 0.05:
         logger.warning(
             f"Skipping extremely short clip ({duration:.3f}s) at {start:.3f}s in '{input_path}'"
@@ -93,9 +103,9 @@ def extract_clip(
         return
 
     os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
+    end = start + duration
 
     if video_filter and audio_filter:
-        # Use filter_complex when both filters are present to allow independent streams
         cmd = [
             "ffmpeg", "-y",
             "-ss", f"{start:.3f}", "-to", f"{end:.3f}",
@@ -174,7 +184,6 @@ def normalize_audio(input_path: str, output_path: str, target_lufs: float = -16.
     Pass 1: analyse and get integrated loudness stats.
     Pass 2: apply normalization filter.
     """
-    # Pass 1 — measure loudness
     pass1_cmd = [
         "ffmpeg", "-y", "-i", input_path,
         "-af", "loudnorm=print_format=json",
@@ -183,7 +192,6 @@ def normalize_audio(input_path: str, output_path: str, target_lufs: float = -16.
     result = subprocess.run(pass1_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     stderr_text = result.stderr.decode()
 
-    # Extract JSON loudness stats from stderr
     try:
         json_start = stderr_text.rfind("{")
         json_end = stderr_text.rfind("}") + 1
@@ -196,7 +204,6 @@ def normalize_audio(input_path: str, output_path: str, target_lufs: float = -16.
         logger.warning(f"Could not parse loudnorm stats: {e}. Skipping normalization.")
         return
 
-    # Pass 2 — apply normalization
     loudnorm_filter = (
         f"loudnorm=I={target_lufs}:TP=-1.5:LRA=11:"
         f"measured_I={measured_i}:measured_TP={measured_tp}:"

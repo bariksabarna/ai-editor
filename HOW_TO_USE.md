@@ -1,131 +1,62 @@
-# 📖 HOW_TO_USE.md — User Guide & AI Training Workflow
+# 📖 AI Editor V2 — How to Use & Training Guide
 
-This guide details the complete end-to-end operational workflow for editing coding videos and training your personalized AI editing style profile.
-
----
-
-## 🔄 End-to-End Workflow Overview
-
-```
-┌─────────────────┐       ┌─────────────────┐       ┌─────────────────┐
-│  1. Upload Raw  │ ────► │ 2. Create Proj  │ ────► │ 3. Run Worker   │
-│   Video to Drive│       │   in Web Dashboard│     │   on Google Colab│
-└─────────────────┘       └─────────────────┘       └─────────────────┘
-                                                             │
-                                                             ▼
-┌─────────────────┐       ┌─────────────────┐       ┌─────────────────┐
-│ 6. AI Learns &  │ ◄──── │ 5. Submit 1-10  │ ◄──── │ 4. Review Video │
-│  Updates Style  │       │   Rating & Notes│       │  Shorts & Meta  │
-└─────────────────┘       └─────────────────┘       └─────────────────┘
-```
+Welcome to the **AI Editor V2 Operating Manual**. This guide explains how to edit raw video recordings, monitor processing, review generated Shorts, and train the system to adapt to your personal editing style.
 
 ---
 
-## 🎬 Step-by-step Guide
+## 🎬 Quickstart Video Editing Workflow
 
-### Step 1: Upload Raw Recording to Google Drive
-1. Record your unedited screen / webcam tutorial (e.g. OBS, ScreenFlow, QuickTime).
-2. Upload the raw `.mp4` video file into your Google Drive folder:
-   `MyDrive/ai_editor/input/recording_01.mp4`
-3. *Note*: You can upload multiple input files if your tutorial spans multiple recordings.
-
----
-
-### Step 2: Create a Project in the Web Dashboard
-1. Open your Web Dashboard (`http://localhost:5173` or your hosted web app URL).
-2. Click **+ New Project**.
-3. Enter your Project Name (e.g. `Building FastAPI Chatbot`).
-4. (Optional) Enter the specific filename in your input folder (`recording_01.mp4`). If left empty, the pipeline automatically processes all `.mp4` files in `MyDrive/ai_editor/input/`.
-5. Click **🚀 Start Pipeline**.
-   - A new project document is created in Firestore with status `pending`.
+### Step 1: Upload Raw Video Recording
+1. Open your **Web Dashboard** (or upload directly to your Google Drive `MyDrive/ai_editor/input` folder).
+2. Click **New Project** and select your raw video recording file (`.mp4`, `.mov`, `.mkv`).
+3. Click **Create Project**. The project will register in Firestore with status `pending`.
 
 ---
 
-### Step 3: Start the Autonomous Cloud Worker (Google Colab)
-1. Open your `ai_editor_worker.ipynb` in [Google Colab](https://colab.research.google.com).
-2. Ensure GPU runtime is active (**Runtime → Change runtime type → T4 GPU**).
+### Step 2: Autonomous Cloud Worker Execution
+1. Open your Google Colab worker notebook (`ai_editor_worker.ipynb`).
+2. Ensure GPU runtime is active (`Runtime → Change runtime type → T4 GPU`).
 3. Click **Runtime → Run All**.
-4. The worker executes:
-   - Cell 1: Installs dependencies and FFmpeg.
-   - Cell 2: Authenticates Drive & Firestore, loads Colab Secrets into environment.
-   - Cell 3: Syncs repository code and `config.json`.
-   - Cell 4–5: Finds your `pending` project and executes the 10 processing stages.
-   - Cell 6: Enters continuous polling mode, checking Firestore every 30 seconds for new projects.
-
-> 💡 **Tip:** Once Cell 6 is running, you can close your browser tab or laptop lid. Google Colab will continue running autonomously in the cloud for up to 8–12 hours.
-
----
-
-### Step 4: Monitor Stage Progress & Handle Failures
-
-#### Real-time Progress Tracking:
-On your web dashboard, click on your project to open the **Processing View**:
-- **Progress Bar**: Displays total percent completion (0% to 100%).
-- **Stage Checklist**: Real-time indicators for all 10 stages:
-  - `✓` **Validation**: Verifies video files, checks Drive storage margins.
-  - `✓` **Transcription**: Speech-to-text with word timings using OpenAI Whisper GPU.
-  - `✓` **Activity Detection**: Audio RMS volume & OpenCV visual screen motion.
-  - `✓` **Importance Detection**: LLM relevance scoring (Groq Llama 3.1 70B / Gemini).
-  - `✓` **Cut Planning**: Maps scores to keep/speed/remove edit decisions.
-  - `✓` **Zoom Planning**: Detects trigger phrases ("look at this") + cursor centroids.
-  - `✓` **Shorts Detection**: Extracts 30–90s high-value vertical highlights.
-  - `✓` **Metadata Generation**: Generates SEO titles, description, hashtags, and chapters.
-  - `✓` **Rendering**: FFmpeg re-encoding with speed-ups, zooms, and 1080p padding.
-  - `✓` **Packaging**: Creates output ZIP package and uploads to Google Drive.
-
-#### Automatic Stage Checkpoints & Recovery:
-If processing halts due to an external network glitch or Colab disconnection:
-1. Every completed stage saves a JSON checkpoint to `MyDrive/ai_editor/checkpoints/`.
-2. Re-open the web app and click **↩ Resume from Checkpoint** (or re-run Colab).
-3. The pipeline will automatically resume from the exact last saved stage without re-transcribing or re-analyzing earlier work.
-
-#### Email Notification:
-When rendering completes, you will receive an automated email:
-> **Subject**: `[AI Editor] Project Completed: Building FastAPI Chatbot`  
-> **Body**: Detailed summary with direct links to your edited video, Shorts, and ZIP bundle on Google Drive.
+4. The worker automatically detects your pending project and executes the 10-stage pipeline:
+   ```text
+   [1] Validation ➔ [2] Video Analysis ➔ [3] Audio Analysis ➔ [4] Transcription
+   ➔ [5] Multimodal AI Reasoning (Local LLM Qwen) ➔ [6] Cut Planning
+   ➔ [7] Zoom Planning ➔ [8] Rendering ➔ [9] Shorts Intelligence ➔ [10] Packaging
+   ```
+5. You can safely close your browser tab or laptop — Colab continues running autonomously.
 
 ---
 
-### Step 5: Review Rendered Assets
-
-Open the **Review View** in your Web Dashboard:
-
-1. **🎥 Video Tab**:
-   - Stream pre-edited video directly from Google Drive.
-   - View cut efficiency metrics: e.g. *Original: 1h 22m → Edited: 45m 17s (45% cut)*.
-   - Click **📥 Download Full Quality Package (.zip)**.
-2. **📱 Shorts Tab**:
-   - Preview extracted vertical (9:16) short clips (30–90s).
-   - View auto-generated titles for each Short.
-   - Download individual Shorts for YouTube Shorts, TikTok, or Instagram Reels.
-3. **📝 Metadata Tab**:
-   - Copy high-converting YouTube Title options (Educational/Direct).
-   - Copy optimized Description, Chapter Timestamps, and 15–20 Hashtags.
-4. **📊 Edit Report Tab**:
-   - Inspect specific timestamps where silence was cut, code typing was sped up (e.g. 3x–6x), or zoom-ins occurred.
+### Step 3: Review Output & Stream Video Previews
+Once completed, you will receive an email notification containing direct links:
+1. Open the **Web Dashboard** and navigate to your project's **Review** page.
+2. **Video Preview Tab:** Stream your edited video directly via the embedded Google Drive player.
+3. **Shorts Tab:** Review vertical 9:16 Shorts candidates generated by the **Dedicated Shorts Intelligence Module** (scored across 6 criteria: Hook, Context, Entertainment, Education, Completion, Uniqueness).
+4. **SEO Metadata Tab:** Copy generated YouTube titles, description, hashtags, and timestamped chapter markers.
+5. **AI Edit Reasoning Tab:** Inspect the exact reasoning for every cut, speed-up, and zoom decision made by Qwen.
+6. Click **Download Full ZIP Package** to get all assets.
 
 ---
 
-### Step 6: Train Your AI Style Profile (Feedback Loop)
+## 🧠 Training & Calibrating your Personal AI Editor
 
-The system includes a self-tuning **AI Learning Engine** that learns your personal editing preferences over time.
+AI Editor V2 improves over time by learning your editing preferences.
 
-#### How to Submit Feedback:
-1. In the Review View, click **★ Rate & Feedback**.
-2. Select a Quality Rating from **1 to 10**.
-3. (Optional) Enter specific observations:
-   - *Example:* `"Cut silence at 08:30 was a bit too aggressive. Short #2 was perfect. Keep code typing at 2x instead of 4x."`
-4. Click **✨ Submit Feedback & Calibrate AI**.
+### Method A: Review Page Feedback Rating
+1. On the Review page, click **★ Rate & Calibrate AI**.
+2. Rate the edit (1 to 5 stars).
+3. If you dislike specific decisions (e.g., "zooms were too aggressive"), enter your feedback notes.
+4. Click **Submit Calibration**. The system will update your `style_profile` in Firestore.
 
-#### How the AI Learning Engine Works:
-- **Parameter Bounds & Clamping**: Feedback updates your style parameters stored in Firestore (`style_profile/current`).
-- **Adjustments Made**:
-  - If rating < 6 due to over-editing → `importance_keep_threshold` lowers (keeps more content).
-  - If rating < 6 due to slow pacing → `min_silence_remove_seconds` decreases (cuts shorter silences).
-  - Speed-up multipliers adjust incrementally based on feedback.
-- **Immutable Safety Invariants (Never Violated)**:
-  - Importance scores between `0.3` and `0.7` are **permanently protected** as `should_keep`.
-  - `importance_keep_threshold` is capped at a maximum of `0.5` to prevent aggressive cuts.
-  - `preserve_uncertain_content` remains permanently `true`.
+### Method B: Behavior DB Reference Video Training
+1. Place a raw recording and your manually edited final version in `MyDrive/ai_editor/input`.
+2. Run the Reference Comparator module (`pipeline/learning/reference_comparator.py`).
+3. The comparator extracts all your cuts, zooms, speedups, and pacing choices into **Editing Behavior Triples** `(situation, action, context)` and saves them to the **Behavior Database**.
+4. Future LLM reasoning calls will query your Behavior Database via RAG retrieval to match your exact style!
 
-View your updated AI profile anytime by navigating to the **Style Profile** tab in the web dashboard navigation bar.
+---
+
+## 🛑 Failure Recovery & Troubleshooting
+
+* **Interrupted Colab Session:** Simply re-run `ai_editor_worker.ipynb` in Colab. The pipeline checks saved Drive checkpoints and resumes processing from the exact stage where it was interrupted.
+* **Storage Warning:** If your Google Drive drops below 2 GB free space, the system halts validation safely to prevent file truncation. Clear old files in Drive to resume.

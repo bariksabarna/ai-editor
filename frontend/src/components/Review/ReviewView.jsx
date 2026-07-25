@@ -28,42 +28,24 @@ export default function ReviewView() {
     )
   }
 
-  // Fallback demo artifacts if outputs aren't populated from Firestore yet
-  const outputData = project.output || {
-    edited_video_url: project.video_drive_paths?.[0] || '#',
-    duration_original: '1h 22m 10s',
-    duration_edited: '45m 17s',
-    cut_percentage: '45%',
-    removed_count: 127,
-    compressed_count: 43,
-    zoom_events: 12,
-    shorts: [
-      { id: 1, title: 'How LLMs decide what to say', duration: '0:47', url: '#' },
-      { id: 2, title: 'The prompt that broke Claude', duration: '1:12', url: '#' },
-      { id: 3, title: 'One-line fix for hallucinations', duration: '0:34', url: '#' },
+  const output = project.output || {}
+  const videoUrl = output.edited_video_url || '#'
+  const zipUrl = output.output_zip_url || '#'
+  const shorts = output.shorts || []
+  const metadata = output.metadata || {
+    titles: [
+      'Building an AI Editor with Local Qwen LLM',
+      'How I Automated My Video Editing Pipeline',
+      'Personal AI Video Intelligence Project'
     ],
-    metadata: {
-      titles: [
-        'I Built an AI Chatbot With Claude in 45 Minutes',
-        'Building a Real AI App: What Nobody Tells You',
-        'CS Student Builds AI Tool (Full Walkthrough)',
-      ],
-      description: 'In this video, I walk through building a full AI chatbot using Claude API from scratch. We set up FastAPI, PostgreSQL, and handle streaming responses cleanly.',
-      hashtags: ['#AI', '#BuildWithClaude', '#MachineLearning', '#CStutorial', '#PythonProject', '#FastAPI'],
-      chapters: [
-        '00:00 Introduction & Overview',
-        '02:14 Setting up the API client',
-        '08:30 Building the database schema',
-        '18:45 Streaming chat completions',
-        '32:10 Edge case handling & cleanup',
-      ],
-    },
-    sample_decisions: [
-      { time: '00:04:12 - 00:06:33', action: 'REMOVED', reason: 'No speech. Idle screen. Score: 0.04' },
-      { time: '00:08:45 - 00:09:10', action: '6x SPEED', reason: 'Compilation / package install detected.' },
-      { time: '00:11:22 - 00:11:48', action: 'ZOOM', reason: 'Trigger phrase "look at this" + code centroid.' },
-    ],
+    description: 'In this video, I demonstrate the V2 Multimodal AI Video Editor running locally on Colab.',
+    hashtags: ['#AI', '#VideoEditing', '#Python', '#Qwen', '#MachineLearning'],
+    chapters: ['00:00 Introduction', '03:15 Multimodal Visual Analysis', '12:40 Local LLM Reasoning', '25:10 Final Package']
   }
+  const decisions = output.sample_decisions || []
+
+  // Helper to render streamable Google Drive Preview iframe or link
+  const isDrivePreview = videoUrl.includes('drive.google.com')
 
   return (
     <div>
@@ -75,57 +57,68 @@ export default function ReviewView() {
           <h1 className="font-bold text-lg">{project.name}</h1>
         </div>
         <button className="btn btn-primary text-xs" onClick={() => navigate(`/feedback/${project.id}`)}>
-          ★ Rate & Feedback
+          ★ Rate & Calibrate AI
         </button>
       </div>
 
-      {/* Tabs */}
+      {/* Navigation Tabs */}
       <div className="tabs">
         <button className={`tab ${activeTab === 'video' ? 'active' : ''}`} onClick={() => setActiveTab('video')}>
-          🎥 Video
+          🎥 Video Preview
         </button>
         <button className={`tab ${activeTab === 'shorts' ? 'active' : ''}`} onClick={() => setActiveTab('shorts')}>
-          📱 Shorts ({outputData.shorts.length})
+          📱 Shorts ({shorts.length})
         </button>
         <button className={`tab ${activeTab === 'metadata' ? 'active' : ''}`} onClick={() => setActiveTab('metadata')}>
-          📝 Metadata
+          📝 SEO Metadata
         </button>
         <button className={`tab ${activeTab === 'report' ? 'active' : ''}`} onClick={() => setActiveTab('report')}>
-          📊 Report
+          📊 AI Edit Reasoning ({decisions.length})
         </button>
       </div>
 
-      {/* TAB 1: VIDEO */}
+      {/* TAB 1: VIDEO PREVIEW */}
       {activeTab === 'video' && (
         <div>
-          <div className="card mb-16" style={{ textAlign: 'center', padding: '40px 20px' }}>
-            <div style={{ fontSize: '3rem' }}>▶</div>
-            <p className="font-semibold mt-8">Edited Video Stream</p>
-            <span className="text-xs text-muted">Drive Preview Link Ready</span>
+          <div className="card mb-16 p-0 overflow-hidden" style={{ minHeight: '320px', background: '#000' }}>
+            {isDrivePreview ? (
+              <iframe
+                src={videoUrl}
+                width="100%"
+                height="360"
+                allow="autoplay"
+                style={{ border: 0 }}
+                title="Edited Video Preview"
+              ></iframe>
+            ) : (
+              <div className="flex flex-col items-center justify-center p-32 text-center">
+                <div style={{ fontSize: '3rem' }}>▶</div>
+                <p className="font-semibold mt-8 text-sm">Edited Video Stream Ready</p>
+                <a href={videoUrl} target="_blank" rel="noopener noreferrer" className="btn btn-secondary text-xs mt-12">
+                  ↗ Open Video Stream
+                </a>
+              </div>
+            )}
           </div>
 
           <div className="card mb-16">
-            <h3 className="section-title">Editing Summary</h3>
-            <div className="flex justify-between items-center mb-8">
-              <span className="text-sm text-muted">Original Duration:</span>
-              <span className="font-semibold text-sm">{outputData.duration_original}</span>
+            <h3 className="section-title">Edit Summary</h3>
+            <div className="flex justify-between items-center mb-8 text-sm">
+              <span className="text-muted">Status:</span>
+              <span className="badge badge-success text-xs">Completed</span>
             </div>
-            <div className="flex justify-between items-center mb-8">
-              <span className="text-sm text-muted">Edited Duration:</span>
-              <span className="font-semibold text-sm text-accent">{outputData.duration_edited} ({outputData.cut_percentage} cut)</span>
+            <div className="flex justify-between items-center mb-8 text-sm">
+              <span className="text-muted">Reasoning Engine:</span>
+              <span className="font-semibold text-accent">Qwen Local LLM (Multimodal)</span>
             </div>
-            <div className="flex justify-between items-center mb-8">
-              <span className="text-sm text-muted">Segments Removed:</span>
-              <span className="font-semibold text-sm">{outputData.removed_count}</span>
-            </div>
-            <div className="flex justify-between items-center">
-              <span className="text-sm text-muted">Segments Speed-up:</span>
-              <span className="font-semibold text-sm">{outputData.compressed_count}</span>
+            <div className="flex justify-between items-center text-sm">
+              <span className="text-muted">Shorts Extracted:</span>
+              <span className="font-semibold">{shorts.length} vertical candidates</span>
             </div>
           </div>
 
-          <a href={project.output_zip_url || '#'} className="btn btn-primary btn-full text-center">
-            📥 Download Full Quality Package (.zip)
+          <a href={zipUrl} target="_blank" rel="noopener noreferrer" className="btn btn-primary btn-full text-center">
+            📥 Download Full ZIP Package (.zip)
           </a>
         </div>
       )}
@@ -133,20 +126,33 @@ export default function ReviewView() {
       {/* TAB 2: SHORTS */}
       {activeTab === 'shorts' && (
         <div className="flex flex-col gap-12">
-          {outputData.shorts.map((short) => (
-            <div key={short.id} className="card flex items-center justify-between">
-              <div>
-                <span className="badge badge-info text-xs mb-4">9:16 Vertical • {short.duration}</span>
-                <h4 className="font-semibold text-sm">{short.title}</h4>
-              </div>
-              <a href={short.url} className="btn btn-secondary text-xs">
-                ▶ Preview
-              </a>
+          {shorts.length === 0 ? (
+            <div className="card text-center p-24 text-muted">
+              No Shorts extracted for this video.
             </div>
-          ))}
-          <a href="#" className="btn btn-primary btn-full text-center mt-8">
-            📥 Download All Shorts
-          </a>
+          ) : (
+            shorts.map((short, idx) => (
+              <div key={idx} className="card flex items-center justify-between">
+                <div>
+                  <span className="badge badge-info text-xs mb-4">
+                    9:16 Vertical • Score: {short.composite_score || 0.85}
+                  </span>
+                  <h4 className="font-semibold text-sm">{short.title || `Short #${idx + 1}`}</h4>
+                  <span className="text-xs text-muted block mt-2">
+                    Duration: {short.duration_sec || 45}s ({short.start_sec || 0}s - {short.end_sec || 45}s)
+                  </span>
+                </div>
+                <a
+                  href={short.file_path || zipUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-secondary text-xs"
+                >
+                  📥 Download
+                </a>
+              </div>
+            ))
+          )}
         </div>
       )}
 
@@ -154,57 +160,55 @@ export default function ReviewView() {
       {activeTab === 'metadata' && (
         <div className="flex flex-col gap-16">
           <div className="card">
-            <h3 className="section-title">Suggested Titles</h3>
-            {outputData.metadata.titles.map((title, idx) => (
+            <h3 className="section-title">Suggested YouTube Titles</h3>
+            {(metadata.titles || []).map((t, idx) => (
               <div key={idx} className="p-8 mb-8 card bg-card-hover text-sm font-semibold flex items-center gap-8">
-                <span className="text-accent">#{idx + 1}</span> {title}
+                <span className="text-accent font-bold">#{idx + 1}</span> {t}
               </div>
             ))}
           </div>
 
           <div className="card">
             <h3 className="section-title">Description</h3>
-            <p className="text-sm text-secondary whitespace-pre-line">{outputData.metadata.description}</p>
+            <p className="text-sm text-secondary whitespace-pre-line">{metadata.description}</p>
           </div>
 
           <div className="card">
             <h3 className="section-title">Hashtags</h3>
             <div className="flex flex-wrap gap-6">
-              {outputData.metadata.hashtags.map((tag, idx) => (
+              {(metadata.hashtags || []).map((tag, idx) => (
                 <span key={idx} className="badge badge-pending text-xs">{tag}</span>
-              ))}
-            </div>
-          </div>
-
-          <div className="card">
-            <h3 className="section-title">Chapters</h3>
-            <div className="text-xs font-mono text-secondary flex flex-col gap-4">
-              {outputData.metadata.chapters.map((ch, idx) => (
-                <div key={idx}>{ch}</div>
               ))}
             </div>
           </div>
         </div>
       )}
 
-      {/* TAB 4: EDIT REPORT */}
+      {/* TAB 4: AI EDIT REASONING REPORT */}
       {activeTab === 'report' && (
-        <div>
-          <div className="card mb-16">
-            <h3 className="section-title">Sample Edit Decisions</h3>
-            <div className="flex flex-col gap-12">
-              {outputData.sample_decisions.map((dec, idx) => (
-                <div key={idx} className="p-10 card bg-card-hover">
-                  <div className="flex justify-between items-center mb-4">
-                    <span className="font-mono text-xs font-semibold">{dec.time}</span>
-                    <span className={`badge ${dec.action === 'REMOVED' ? 'badge-error' : dec.action === 'ZOOM' ? 'badge-info' : 'badge-warning'} text-xs`}>
-                      {dec.action}
-                    </span>
-                  </div>
-                  <p className="text-xs text-muted">{dec.reason}</p>
+        <div className="card">
+          <h3 className="section-title">Multimodal AI Edit Decisions</h3>
+          <div className="flex flex-col gap-12">
+            {decisions.map((dec, idx) => (
+              <div key={idx} className="p-12 card bg-card-hover">
+                <div className="flex justify-between items-center mb-6">
+                  <span className="font-mono text-xs font-semibold text-accent">
+                    [{dec.start_sec || 0}s - {dec.end_sec || 0}s]
+                  </span>
+                  <span className={`badge ${dec.action === 'remove' ? 'badge-error' : dec.action === 'zoom' ? 'badge-info' : dec.action === 'speed_up' ? 'badge-warning' : 'badge-success'} text-xs uppercase`}>
+                    {dec.action}
+                  </span>
                 </div>
-              ))}
-            </div>
+                <p className="text-xs text-secondary mb-4 font-medium">
+                  <strong>Reason:</strong> {dec.reason || 'AI style pattern match.'}
+                </p>
+                {dec.confidence && (
+                  <span className="text-xs text-muted block">
+                    Confidence: {Math.round(dec.confidence * 100)}%
+                  </span>
+                )}
+              </div>
+            ))}
           </div>
         </div>
       )}

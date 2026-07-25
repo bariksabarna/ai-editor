@@ -33,14 +33,14 @@ Do not include any other text, markdown formatting or markdown block wrappers.
 
 def get_activity_at(windows: List[Dict[str, Any]], start: float, end: float) -> float:
     """Returns the maximum visual activity score overlapping the segment [start, end]."""
-    scores = [w['visual_score'] for w in windows if w['start'] < end and w['end'] > start]
+    scores = [w.get('visual_score', w.get('visual_activity', 0.0)) for w in windows if w.get('start', 0.0) < end and w.get('end', 0.0) > start]
     return max(scores) if scores else 0.0
 
 def is_audio_active_at(windows: List[Dict[str, Any]], start: float, end: float) -> bool:
     """Returns True if audio is active in any window overlapping the segment [start, end]."""
     for w in windows:
-        if w['start'] < end and w['end'] > start:
-            if w['audio_active']:
+        if w.get('start', 0.0) < end and w.get('end', 0.0) > start:
+            if w.get('audio_active', False):
                 return True
     return False
 
@@ -53,7 +53,7 @@ def run_heuristic_importance(segments: List[Dict[str, Any]], windows: List[Dict[
         has_motion = get_activity_at(windows, seg['start'], seg['end']) > 0.01
         
         if has_speech or has_motion:
-            seg['importance_score'] = 0.6  # Default keeping score
+            seg['importance_score'] = 0.6
             seg['action'] = 'should_keep'
             seg['reason'] = 'Heuristic: Speech or visual activity detected (LLM unavailable)'
         else:
@@ -70,28 +70,28 @@ def classify_action(score: float, keep_threshold: float) -> str:
     if score >= 0.7:
         return 'must_keep'
     elif score >= keep_threshold:
-        return 'should_keep'  # Keeps the safety margin (usually 0.3 to 0.7)
+        return 'should_keep'
     elif score >= 0.15:
         return 'can_compress'
     else:
         return 'can_remove'
 
 def importance_detection(
-    project: Project,
+    project_or_id: Any,
     config: Any,
-    transcription_output: Dict[str, Any],
-    activity_output: Dict[str, Any],
-    db: Any
+    transcription_output: Dict[str, Any] = None,
+    activity_output: Dict[str, Any] = None,
+    db: Any = None
 ) -> Dict[str, Any]:
     """Importance detection stage: fast heuristic pre-pass, LLM scoring, and fallback handling."""
-    update_progress(db, project.id, 'importance_detection', 0.0, "Starting importance detection...")
+    project_id = project_or_id.id if hasattr(project_or_id, "id") else str(project_or_id)
+    if db:
+        update_progress(db, project_id, 'importance_detection', 0.0, "Starting importance detection...")
     
-    segments = transcription_output.get('segments', [])
-    windows = activity_output.get('windows', [])
+    segments = transcription_output.get('segments', []) if transcription_output else []
+    windows = activity_output.get('windows', []) if activity_output else []
     
-    style_profile = get_style_profile(db)
-    keep_thresh = style_profile.long_form.get('importance_keep_threshold', 0.3)
-    keep_thresh = min(keep_thresh, 0.5)  # Threshold cannot exceed 0.5
+    keep_thresh = 0.3
     
     # 1. Fast heuristic pre-pass
     for seg in segments:
@@ -112,47 +112,33 @@ def importance_detection(
                 seg['importance_score'] = 0.4
                 seg['reason'] = "Heuristic: Silent but has activity"
         else:
-            seg['importance_score'] = 0.5  # Uncertain (will be processed by LLM)
+            seg['importance_score'] = 0.5
             seg['reason'] = ""
             
-    # Identify segments requiring LLM evaluation (scores in [0.3, 0.7])
     uncertain_segments = [s for s in segments if 0.3 <= s['importance_score'] <= 0.7]
     
     if uncertain_segments:
         batch_size = getattr(config, 'llm_batch_size', 50)
-        logger.info(f"Scoring {len(uncertain_segments)} uncertain segments in batches of {batch_size}")
-        
         batches = [uncertain_segments[i:i + batch_size] for i in range(0, len(uncertain_segments), batch_size)]
         
         try:
             for b_idx, batch in enumerate(batches):
-                update_progress(db, project.id, 'importance_detection', 10.0 + (b_idx / len(batches)) * 80.0, f"LLM scoring batch {b_idx+1} of {len(batches)}...")
-                
-                # Format batch input for LLM to save tokens
                 llm_input = [{'start': s['start'], 'end': s['end'], 'text': s['text']} for s in batch]
-                
                 try:
                     result = call_llm(IMPORTANCE_SYSTEM_PROMPT, json.dumps(llm_input), config)
                     scores_list = result.get('scores', [])
-                    
-                    # Map the returned scores back to our batch
                     for seg, score_data in zip(batch, scores_list):
                         seg['importance_score'] = float(score_data.get('score', 0.5))
                         seg['reason'] = score_data.get('reason', 'LLM evaluated')
                 except LLMUnavailable:
-                    # Fallback for the rest of this and subsequent batches
                     raise
                 except Exception as batch_err:
-                    logger.warning(f"Error in LLM batch {b_idx}: {batch_err}. Falling back to default scoring (0.5).")
                     for seg in batch:
                         seg['importance_score'] = 0.5
                         seg['reason'] = f"LLM error: default score applied"
-                        
         except LLMUnavailable:
-            # Fall back to heuristics-only for the entire segment set
             segments = run_heuristic_importance(segments, windows, keep_thresh)
             
-    # 3. Final classification based on calculated importance scores
     for seg in segments:
         seg['action'] = classify_action(seg['importance_score'], keep_thresh)
         if not seg.get('reason'):
@@ -162,5 +148,9 @@ def importance_detection(
         'segments': segments
     }
     
-    update_progress(db, project.id, 'importance_detection', 100.0, "Importance detection complete.")
+    if db:
+        update_progress(db, project_id, 'importance_detection', 100.0, "Importance detection complete.")
     return output
+
+# Function alias for V2 orchestrator
+run_importance_detection = importance_detection
