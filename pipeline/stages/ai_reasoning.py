@@ -16,7 +16,7 @@ def run_multimodal_ai_reasoning(
     transcript_data: List[Dict[str, Any]],
     video_analysis: Dict[str, Any],
     audio_analysis: Dict[str, Any],
-    style_profile: Dict[str, Any],
+    style_profile: Any,
     db: Any = None,
     config: Any = None,
     *args,
@@ -24,6 +24,11 @@ def run_multimodal_ai_reasoning(
 ) -> Dict[str, Any]:
     """Generates structured video edit decisions using Local LLM multimodal reasoning."""
     logger.info(f"[{project_id}] Running Stage 4: Multimodal AI Reasoning Engine (Local LLM)...")
+
+    # Coerce style_profile to dict — Firestore sometimes returns lists or None
+    if not isinstance(style_profile, dict):
+        logger.warning(f"style_profile is type {type(style_profile).__name__} — resetting to empty dict.")
+        style_profile = {}
 
     duration_sec = video_analysis.get("duration_seconds", 60.0) if isinstance(video_analysis, dict) else 60.0
     silence_windows = audio_analysis.get("silence_windows", []) if isinstance(audio_analysis, dict) else []

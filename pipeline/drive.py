@@ -36,12 +36,27 @@ def drive_retry(max_attempts: int = 5, backoff_factor: float = 2.0):
     return decorator
 
 @drive_retry(max_attempts=5)
-def upload_file(service, local_path: str, parent_folder_id: str) -> str:
-    """Uploads a file to Google Drive and returns the file ID."""
-    logger.info(f"Uploading {local_path} to Drive folder {parent_folder_id}")
+def upload_file(service, local_path: str, filename_or_folder: str, parent_folder_id: str = None) -> str:
+    """Uploads a file to Google Drive and returns the file ID.
+    
+    Supports two call signatures:
+      upload_file(service, local_path, folder_id)              # uses basename as filename
+      upload_file(service, local_path, custom_filename, folder_id)  # uses custom filename
+    """
+    # Handle both 3-arg and 4-arg call patterns
+    if parent_folder_id is None:
+        # 3-arg call: upload_file(service, local_path, folder_id)
+        folder_id = filename_or_folder
+        display_name = os.path.basename(local_path)
+    else:
+        # 4-arg call: upload_file(service, local_path, custom_filename, folder_id)
+        folder_id = parent_folder_id
+        display_name = filename_or_folder
+
+    logger.info(f"Uploading {local_path} as '{display_name}' to Drive folder {folder_id}")
     file_metadata = {
-        'name': os.path.basename(local_path),
-        'parents': [parent_folder_id]
+        'name': display_name,
+        'parents': [folder_id]
     }
     media = MediaFileUpload(local_path, resumable=True)
     file = service.files().create(
